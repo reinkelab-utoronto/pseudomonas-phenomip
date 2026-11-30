@@ -28,8 +28,8 @@ p_auc_supp5 <- ggplot(df_auc_avg, aes(x = pheno6_z, y = mini_z)) +
   facet_wrap(~ condition) +
   scale_x_continuous(expand = expansion(mult = 0.05)) +
   labs(
-    x = "PhenoMIP mean z-score", 
-    y = "Mini-phenoMIP mean z-score",
+    x = "PhenoMIP mean standardised difference", 
+    y = "Mini-phenoMIP mean standardised difference",
     colour = "Strain"
   ) +
   geom_text(
@@ -57,8 +57,8 @@ p_reg_supp5 <- ggplot(df_reg_avg, aes(x = pheno6_z, y = mini_z)) +
   facet_wrap(~ condition) +
   scale_x_continuous(expand = expansion(mult = 0.05)) +
   labs(
-    x = "PhenoMIP mean z-score", 
-    y = "Mini-phenoMIP mean z-score",
+    x = "PhenoMIP mean standardised difference", 
+    y = "Mini-phenoMIP mean standardised difference",
     colour = "Strain"
   ) +
   geom_text(
@@ -106,7 +106,7 @@ save_figure(supp_fig_5_combined, "supp_fig5.pdf", rows = 2)
 
 
 # ==============================================================================
-# Stats for Supp Fig 5 (phenoMIP vs mini-phenoMIP mean z-scores, per condition)
+# Stats for Supp Fig 5 (phenoMIP vs mini-phenoMIP mean standardised differences, per condition)
 # ==============================================================================
 supp5_data <- dplyr::bind_rows(
   df_auc_avg %>% dplyr::mutate(Metric = "AUC"),        # Panel A

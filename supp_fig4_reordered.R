@@ -27,8 +27,8 @@ auc_corr_plot <- ggplot(auc_data_filtered, aes(x = z_R1, y = z_R2)) +
   geom_smooth(method = "lm", se = FALSE, color = "red", fullrange = TRUE, linewidth = 0.5) +
   facet_wrap(~ condition) +
   labs(
-    x = "Z-score (Replicate 1)",
-    y = "Z-score (Replicate 2)"  ) +
+    x = "Standardised difference (replicate 1)",
+    y = "Standardised difference (replicate 2)"  ) +
   geom_text(
     data = auc_r2_filtered,
     aes(x = Inf, y = -Inf, label = label),
@@ -53,8 +53,8 @@ reg_corr_plot <- ggplot(reg_data_filtered, aes(x = z_R1, y = z_R2)) +
   geom_smooth(method = "lm", se = FALSE, color = "red", fullrange = TRUE, linewidth = 0.5) +
   facet_wrap(~ condition) +
   labs(
-    x = "Z-score (Replicate 1)",
-    y = "Z-score (Replicate 2)"  ) +
+    x = "Standardised difference (replicate 1)",
+    y = "Standardised difference (replicate 2)"  ) +
   geom_text(
     data = reg_r2_filtered,
     aes(x = Inf, y = -Inf, label = label),

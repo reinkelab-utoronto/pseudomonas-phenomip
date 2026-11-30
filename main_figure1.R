@@ -183,7 +183,8 @@ df_auc <- env_auc$plot_df %>% mutate(Metric = "AUC")
 df_reg <- env_reg$plot_df %>% mutate(Metric = "regression")
 combined_plot_df <- bind_rows(df_auc, df_reg)
 combined_df <- combined_plot_df
-colnames(combined_df) <- c("strain", "condition", "phenoMIP z-score", "mini-phenoMIP z-score", "Metric")
+colnames(combined_df) <- c("strain", "condition", "phenoMIP standardised difference",
+                           "mini-phenoMIP standardised difference", "Metric")
 
 # 3. Extract Labels
 label_df <- data.frame(
@@ -204,7 +205,8 @@ fig_1e <- ggplot(combined_plot_df, aes(x = pheno6_z, y = mini_z)) +
             size = 8 / .pt) +
   facet_wrap(~ Metric) +
   scale_x_continuous(expand = expansion(mult = 0.05)) +
-  labs(x = "PhenoMIP mean z-score", y = "Mini-phenoMIP mean z-score", colour = "Strain") +  theme_bw(base_size = 8) +
+  labs(x = "PhenoMIP mean standardised difference",
+       y = "Mini-phenoMIP mean standardised difference", colour = "Strain") +  theme_bw(base_size = 8) +
   theme(
     legend.position = "bottom",
     legend.key.size = unit(3, "mm"),          
@@ -244,10 +246,12 @@ stats_s5_by_condition <- dplyr::bind_rows(
 
 normality_df_1e <- combined_df %>%
   dplyr::group_by(Metric) %>%
-  dplyr::mutate(residual = resid(lm(`mini-phenoMIP z-score` ~ `phenoMIP z-score`,
+  dplyr::mutate(residual = resid(lm(`mini-phenoMIP standardised difference` ~
+                                      `phenoMIP standardised difference`,
                                     na.action = na.exclude))) %>%
   dplyr::ungroup() %>%
-  tidyr::pivot_longer(c(`phenoMIP z-score`, `mini-phenoMIP z-score`, residual),
+  tidyr::pivot_longer(c(`phenoMIP standardised difference`,
+                        `mini-phenoMIP standardised difference`, residual),
                       names_to = "variable", values_to = "value") %>%
   dplyr::group_by(Metric, variable) %>%
   dplyr::summarize(
