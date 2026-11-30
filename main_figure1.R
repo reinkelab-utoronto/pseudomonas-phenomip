@@ -20,18 +20,21 @@ scale_condition_shape <- scale_shape_manual(values = cond_shapes, breaks = names
                                             labels = cond_labels, name = "Condition")
 
 # Figure 1a - World Map
+# Smaller dots so nearby strains don't overlap; grey land with white borders so the dots stand out;
+# coord_quickmap keeps the map's proportions (coord_cartesian let it stretch to the panel shape).
 map <- ggplot() +
   geom_polygon(data = world_map,
                aes(x = long, y = lat, group = group),
-               fill = "white",
-               color = "grey60",
-               linewidth = 0.2) +
+               fill = "grey90",
+               colour = "white",
+               linewidth = 0.15) +
   geom_point(data = joint_coordinates_divergence,
-             aes(x = longitude, y = latitude, color = pool),
-             size = 1.5,
-             alpha = 0.8) +
-  scale_color_manual(values = pool_colors, name = "Pool") + 
-  coord_cartesian(ylim = c(-50, 60)) +
+             aes(x = longitude, y = latitude, colour = pool),
+             size = 0.7,
+             alpha = 0.9) +
+  scale_colour_manual(values = pool_colors, name = "Pool") +
+  guides(colour = guide_legend(override.aes = list(size = 2, alpha = 1))) +   # legend dots stay readable
+  coord_quickmap(xlim = c(-180, 190), ylim = c(-50, 72), expand = FALSE) +
   theme_void(base_size = 8) +                 
   theme(
     legend.position = "bottom",               
@@ -89,13 +92,18 @@ tree_df <- data.frame(newick = newick)
 total_correlation_df$method[total_correlation_df$method == "regression z-score"] <- "regression"
 total_correlation_df$method[total_correlation_df$method == "AUC z-score"] <- "AUC"
 
-r2_data_overall <- total_correlation_df %>%
+# Pathogen conditions only. total_correlation_df also has uninfected (MO) rows, which pair mock plates
+# with each other: they are not strain x pathogen effects and are not drawn (the shape scale has no MO
+# entry), but they were previously included in R^2 and the regression line.
+fig1d_df <- total_correlation_df %>% dplyr::filter(condition != "MO")
+
+r2_data_overall <- fig1d_df %>%
   group_by(method) %>%
   summarize(r2 = summary(lm(z_R2 ~ z_R1))$r.squared) %>%
   mutate(label = paste0("R² = ", round(r2, 3)))
 
 total_correlation_p_overall <- ggplot(
-  total_correlation_df,
+  fig1d_df,
   aes(x = z_R1, y = z_R2, color = pool, shape = condition)
 ) +
   scale_color_manual(values = pool_colors, name = "Pool") + 
@@ -104,7 +112,7 @@ total_correlation_p_overall <- ggplot(
   geom_point() +
   facet_grid(~method) +
   geom_smooth(
-    data = total_correlation_df,
+    data = fig1d_df,
     aes(x = z_R1, y = z_R2),
     method = "lm",
     se = FALSE,
@@ -114,8 +122,8 @@ total_correlation_p_overall <- ggplot(
     inherit.aes = FALSE
   ) +
   labs(
-    x = "Z-score (Replicate 1)",
-    y = "Z-score (Replicate 2)",
+    x = "Standardised difference (replicate 1)",
+    y = "Standardised difference (replicate 2)",
     shape = "Condition"
   ) +
   geom_text(
@@ -140,7 +148,7 @@ total_correlation_p_overall <- ggplot(
     legend.text = element_text(size = 6)
   )
 
-normality_df_1d <- total_correlation_df %>%
+normality_df_1d <- fig1d_df %>%
   group_by(method) %>%
   mutate(residual = resid(lm(z_R2 ~ z_R1, na.action = na.exclude))) %>%
   ungroup() %>%
@@ -165,6 +173,11 @@ env_reg <- new.env()
 source("minipheno/correlation_allstatsAUC.R", local = env_auc)
 source("minipheno/correlation_allstatsregression.R", local = env_reg)
 
+# The correlation labels come from the sourced scripts, which spell out "rho".
+# Draw the Greek letter instead, as in Supp. Fig. S1 and the other figures.
+greek_rho <- function(x) gsub("\\brho\\b", "\u03c1", x)
+
+
 # 2. Extract Data
 df_auc <- env_auc$plot_df %>% mutate(Metric = "AUC")
 df_reg <- env_reg$plot_df %>% mutate(Metric = "regression")
@@ -175,7 +188,7 @@ colnames(combined_df) <- c("strain", "condition", "phenoMIP z-score", "mini-phen
 # 3. Extract Labels
 label_df <- data.frame(
   Metric = c("AUC", "regression"),
-  label = c(env_auc$global_label_avg, env_reg$global_label_avg)
+  label = greek_rho(c(env_auc$global_label_avg, env_reg$global_label_avg))
 )
 
 # 4. Build Figure 1e
@@ -289,13 +302,13 @@ final_figure <- map + panel_1b_species_tree_wrapped + biorender_placeholder + to
     plot.tag = element_text(size = 10, face = "plain"),
     plot.tag.position = "topleft"
   )
-# View the result
-final_figure
+
 
 # Export with a larger height to accommodate the 3 full rows
-ggsave("Figure_1_Final.pdf", 
-       plot = final_figure, 
-       width = 180, 
-       height = 220, 
-       units = "mm", 
-       device = cairo_pdf)
+#ggsave("Figure_1_Final.pdf", 
+#       plot = final_figure, 
+#       width = 180, 
+#       height = 220, 
+#       units = "mm", 
+#       device = cairo_pdf)
+save_figure(final_figure, "Figure_1_Final.pdf", rows = 3)

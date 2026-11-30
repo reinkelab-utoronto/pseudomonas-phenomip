@@ -1,3 +1,6 @@
+# Set center_by_sample <- FALSE before sourcing this script to reproduce the uncentred scores.
+if (!exists("center_by_sample")) center_by_sample <- TRUE
+sample_medians_df <- data.frame()   # median log2 fold change subtracted from each sample (one row per pool x sample)
 abundance_df_withg4 <- data.frame()
 total_auc_df <- data.frame()
 total_regression_df <- data.frame()
@@ -85,6 +88,22 @@ for (p in 1:length(pool_names)) {
     }
   }
   final_df$generation_name <- generation_name
+
+  # Per-sample median centring (pool normalisation).
+  # Each column of the GC abundance file is one sequenced sample (condition x replicate plate x
+  # generation, e.g. "M114.R09.E07"). Within each sample, the median log2 fold change across all
+  # strains analysed in this pool (the strains in `ab`, i.e. this pool's strains plus the controls)
+  # is subtracted from every strain's value. Every strain is then expressed relative to the typical
+  # strain on its own plate, so one strain taking over a plate no longer shifts all the others.
+  # Generation 4 (the baseline, added later as 0) is unaffected.
+  if (center_by_sample) {
+    sample_median <- ave(final_df$abundance, final_df$name, FUN = median)
+    sample_medians_df <- rbind(sample_medians_df,
+                               unique(data.frame(pool = pool_name, name = final_df$name,
+                                                 median_log2fc = sample_median)))
+    final_df$abundance <- final_df$abundance - sample_median
+  }
+
   total_abundance_df <- rbind(total_abundance_df, final_df)
   
   

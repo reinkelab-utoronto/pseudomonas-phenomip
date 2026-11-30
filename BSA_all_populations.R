@@ -51,6 +51,12 @@ QTL_REF_AF        <- 0.20
 QTL_MIN_TOTAL_DP  <- 0
 QTL_MAX_TOTAL_DP  <- 400
 QTL_MIN_SAMPLE_DP <- 40     # per bulk (replicates summed)
+# Lower per-bulk depth for the populations sequenced to lower coverage, where a 40x filter
+# removed too many sites (JU2250 and EG4946, MYb395 BSA). All other populations use 40.
+QTL_MIN_SAMPLE_DP_BY_POP <- c(JU2250 = 20, EG4946 = 20)
+min_sample_dp <- function(pop) {
+  if (pop %in% names(QTL_MIN_SAMPLE_DP_BY_POP)) QTL_MIN_SAMPLE_DP_BY_POP[[pop]] else QTL_MIN_SAMPLE_DP
+}
 QTL_WINDOW        <- 1e6
 QTL_POPSTRUC      <- "F9"
 QTL_BULKSIZE      <- c(100, 100)
@@ -290,7 +296,7 @@ run_part2 <- function(pop, d, design, plotdir) {
 
   n_after <- c()
   for (comp in names(design$comparisons)) {
-    message("  ", pop, " ", comp)
+    message("  ", pop, " ", comp, " (min depth per bulk: ", min_sample_dp(pop), ")")
     low  <- design$comparisons[[comp]][1]
     high <- design$comparisons[[comp]][2]
 
@@ -308,7 +314,7 @@ run_part2 <- function(pop, d, design, plotdir) {
                              chromList = CHROMS, sep = "\t")
       qtl <- filterSNPs(SNPset = qtl, refAlleleFreq = QTL_REF_AF,
                         minTotalDepth = QTL_MIN_TOTAL_DP, maxTotalDepth = QTL_MAX_TOTAL_DP,
-                        minSampleDepth = QTL_MIN_SAMPLE_DP)
+                        minSampleDepth = min_sample_dp(pop))
       qtl <- runGprimeAnalysis(SNPset = qtl, windowSize = QTL_WINDOW,
                                outlierFilter = "deltaSNP")
       qtl <- runQTLseqAnalysis(SNPset = qtl, windowSize = QTL_WINDOW,

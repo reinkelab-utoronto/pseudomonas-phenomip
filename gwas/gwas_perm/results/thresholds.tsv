@@ -1,0 +1,3 @@
+threshold	neg_log10_p	definition
+single_scan	5.355336561512381	0.05 / 11332 independent tests (CaeNDR)
+bonferroni_20_scans	6.656366557176362	single-scan threshold x 20 scans

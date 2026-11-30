@@ -1,0 +1,9 @@
+{
+ "n_strains": 102,
+ "n_markers": 21536,
+ "n_scans": 20,
+ "n_permutations": 10000,
+ "single_scan_threshold": 5.355336561512381,
+ "bonferroni_threshold": 6.656366557176362,
+ "prob_any_scan_crosses_single_scan_threshold_under_null": 0.635
+}

@@ -206,7 +206,8 @@ correlation_p <- ggplot(all_cor_long, aes(x = strain, y = correlation, fill = st
   )
 
 # Full-page figure, so dimensions kept at A4
-ggsave("supp_fig2.pdf", plot = correlation_p, width = 180, height = 220, units = "mm")
+#ggsave("supp_fig2.pdf", plot = correlation_p, width = 180, height = 220, units = "mm")
+save_figure(correlation_p, "supp_fig2.pdf", rows = 3)
 
 
 # --- 6. Density plot coloured by pool

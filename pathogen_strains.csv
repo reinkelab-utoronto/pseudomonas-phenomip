@@ -1,0 +1,7 @@
+species,strain,role,taxid,genome_assembly_genbank,genome_assembly_refseq,assembly_name,bioproject,biosample,source,notes
+Pseudomonas aeruginosa,PA14,pathogen,652611,GCA_045689255.1,GCF_045689255.1,,PRJNA1028549,SAMN37845004,,
+Pseudomonas vranovensis,BIGb446,pathogen,,,,,,,,"No public genome assembly located. The ENA accession ERS3670403 cited for this strain resolves to a Caenorhabditis elegans sample (SAMEA5881943), not to the bacterium, so no sequence deposit is available."
+Pseudomonas canadensis,MYb395,pathogen,915099,GCA_040438915.1,GCF_040438915.1,ASM4043891v1,PRJNA1117819,SAMN41580860,,
+Pseudomonas poae,MYb114,pathogen,200451,GCA_040438945.1,GCF_040438945.1,ASM4043894v1,PRJNA1117819,SAMN41580856,,
+Pseudomonas poae,MYb117,pathogen,200451,GCA_002980135.1,GCF_002980135.1,,PRJNA400855,SAMN07581344,,
+Escherichia coli,OP50,control food,,,,,,,Caenorhabditis Genetics Center (CGC),"Standard uninfected control food; OP50-1 (streptomycin-resistant derivative) used in the BSA populations"

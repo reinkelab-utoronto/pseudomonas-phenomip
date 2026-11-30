@@ -130,13 +130,15 @@ PA14   <- read_fish("PA14_FISH_area.csv")   # <-- EDIT path if needed
 MYb114 <- read_fish("M114_FISH_area.csv")   # <-- EDIT path if needed
 MYb395 <- read_fish("M395_FISH_area.csv")   # <-- EDIT path if needed
 
-# Shared y-axis for the MYb114 and MYb395 panels (B and C); PA14 in panel A
-# keeps its own scale. Room is left for the larger number of significant brackets.
-shared_top   <- max(panel_top(MYb114), panel_top(MYb395))
-max_brackets <- max(n_significant(MYb114), n_significant(MYb395))
+# One shared y-axis for all three panels, so colonisation can be compared directly across
+# pathogens (MYb114 and MYb395 signals are small next to PA14). Room is left for the
+# largest number of significant brackets in any panel.
+shared_top   <- max(panel_top(PA14), panel_top(MYb114), panel_top(MYb395))
+max_brackets <- max(n_significant(PA14), n_significant(MYb114), n_significant(MYb395))
 
 # Panel titles: full names, species in italics
-p6a <- fish_panel(PA14,   expression(italic("P. aeruginosa")~"PA14"))
+p6a <- fish_panel(PA14,   expression(italic("P. aeruginosa")~"PA14"),
+                  top = shared_top, n_brackets = max_brackets)
 p6b <- fish_panel(MYb114, expression(italic("P. poae")~"MYb114"),
                   top = shared_top, n_brackets = max_brackets)
 p6c <- fish_panel(MYb395, expression(italic("P. canadensis")~"MYb395"),
@@ -155,12 +157,13 @@ final_figure_6 <- p6a + p6b + p6c +
 
 final_figure_6   # view in RStudio
 
-ggsave("Figure_6_Final.pdf",
-       plot   = final_figure_6,
-       width  = 180,
-       height = 220/3,
-       units  = "mm",
-       device = cairo_pdf)
+#ggsave("Figure_6_Final.pdf",
+#       plot   = final_figure_6,
+#       width  = 180,
+#       height = 220/3,
+#       units  = "mm",
+#       device = cairo_pdf)
+save_figure(final_figure_6, "Figure_6_Final.pdf", rows = 1)
 
 # ==============================================================================
 # 4. Stats tables for supplementary data

@@ -1,15 +1,57 @@
-library(ape)
-library(ggtree)
-library(ggplot2)
-library(dplyr)
-library(patchwork)
-library(scales)
-library(ggdendro)
+# ==============================================================================
+# main_figure2_alt.R  -  Figure 2, alternative layout, sized for PLOS Genetics
+#
+# Based on Aaron's main_figure2_alt.R. Run from the master script after making_zscores.R and
+# significance_limma.R (needs total_correlation_df_auc_no_control,
+# total_correlation_df_regression_no_control, abundance_df_withg4 and phenomip_significance).
+# Writes Figure_2_Final.pdf and the objects used by supp_data.R
+# (tree_2a_df, heat_2a_df, four_strain_averaged, normality_2a, fig2_significance).
+#
+# Dots: strain x pathogen pairs with FDR < fdr_threshold from the moderated t-tests in
+# significance_limma.R (AUC block: auc_FDR; Slope block: slope_FDR).
+#
+# PLOS main-figure requirements this script is built to (journals.plos.org/.../s/figures):
+#   format      TIFF (LZW compressed, flattened, RGB 8 bit, no alpha) or EPS
+#   width       6.68 - 19.05 cm  (789 - 2250 px at 300 dpi)
+#   height      <= 22.23 cm      (2625 px at 300 dpi)
+#   resolution  300 - 600 dpi
+#   file size   < 10 MB
+#   text        Arial, Times or Symbol only, 8 - 12 pt
+#   file name   Fig2.tif ; no figure number, title or caption inside the file
+# ==============================================================================
+library(ggplot2); library(dplyr); library(tidyr); library(patchwork); library(scales); library(ggdendro)
 
-# ==============================================================================
-# 0. CONDITION LABELS (full names; species in italics, strain names upright)
-# ==============================================================================
-fig2_condition_labels <- c(
+# ---- settings ----------------------------------------------------------------
+pdf_file      <- "Figure_2_Final.pdf"
+fig_width_mm  <- FIG_WIDTH_MM   # figure_style.R
+fig_height_mm <- fig_height(3)  # 3 rows of panels
+fig_dpi       <- 600        # PLOS allows 300 - 600; 600 is advised for small text and line art
+fig_font      <- FIG_FONT   # figure_style.R ("" = device default; set it there for submission)
+txt           <- FIG_BASE_SIZE  # titles, strip and legend titles (figure_style.R)
+txt_small     <- FIG_SMALL_SIZE # axis and legend text, as in the other figures
+tag_size      <- FIG_TAG_SIZE   # panel letters: same as every other figure (figure_style.R)
+
+# significance threshold comes from significance_limma.R (fdr_threshold, 0.05)
+
+featured     <- c("JU2610", "ED3005", "JU2522", "WN2050", "JU2250")   # strains shown in panel B
+
+# Which strains go in the heatmap: |z| > z_cutoff on at least `min_pathogens` pathogens.
+z_cutoff      <- 5
+min_pathogens <- 1          # was 2 in main_figure2.R
+metric_rule   <- "either"   # "either": the rule holds for AUC or for slope (90 strains); "both": for AUC and for slope (74 strains)
+
+short_pathogen_labels <- TRUE   # TRUE: "PA14", "BIGb446", ... beside the heatmap (full names stay in the panel B legend);
+                                # frees width so the strain names can be about 1 pt larger
+min_strain_pt <- 5              # smallest size you will accept for the strain names
+row_distance <- "cosine"    # "cosine" or "euclidean" (as in main_figure2.R)
+
+stopifnot(fig_width_mm >= 66.8, fig_width_mm <= 190.5, fig_height_mm <= 222.3,
+          fig_dpi >= 300, fig_dpi <= 600, txt >= 8, tag_size <= 12)
+if (nzchar(fig_font) && requireNamespace("systemfonts", quietly = TRUE) &&
+    !grepl(tolower(fig_font), basename(systemfonts::match_font(fig_font)$path), ignore.case = TRUE))
+  warning(fig_font, " was not found on this computer; a substitute font will be drawn instead.")
+
+fig2_cond_labels <- c(
   MO   = "'Uninfected control'",
   PA   = "italic('P. aeruginosa')~'PA14'",
   PV   = "italic('P. vranovensis')~'BIGb446'",
@@ -17,210 +59,185 @@ fig2_condition_labels <- c(
   M114 = "italic('P. poae')~'MYb114'",
   M117 = "italic('P. poae')~'MYb117'"
 )
-# Turns condition codes into plotmath labels, in whatever order ggplot asks for
-label_conditions <- function(x) parse(text = fig2_condition_labels[as.character(x)])
+label_conditions <- function(x) parse(text = fig2_cond_labels[as.character(x)])
+short_labels <- c(PA = "PA14", PV = "BIGb446", M395 = "MYb395", M114 = "MYb114", M117 = "MYb117")
+heatmap_row_labels <- if (short_pathogen_labels) function(x) unname(short_labels[as.character(x)]) else label_conditions
 
-# ==============================================================================
-# 1. SHARED PREP
-# ==============================================================================
-# NOTE: big_tree / trimmed_tree / strain_order below are no longer used to
-# order Panel A (that's now driven by hierarchical clustering in Section 2).
-# Left here commented out in case you still need the phylogeny or this vector
-# elsewhere. Delete if not needed.
+# Line colours follow the condition tree: the PA14 / P. vranovensis pair in purples,
+# the two P. poae strains in greens, MYb395 in orange, the control in grey.
+cond_colors <- c(MO = "grey45", PA = "#762A83", PV = "#AF8DC3",
+                 M395 = "#E08214", M114 = "#1B7837", M117 = "#5AAE61")
+cond_linetypes <- c(MO = "22", PA = "solid", PV = "solid", M395 = "solid", M114 = "solid", M117 = "solid")
 
-# big_tree <- read.tree("WI.20231213.hard-filter.isotype.min4.tree")
-# my_strains <- unique(total_correlation_df_auc_no_control$strain)
-#
-# tips_to_drop <- setdiff(big_tree$tip.label, my_strains)
-# trimmed_tree <- drop.tip(big_tree, tips_to_drop)
-#
-# strain_order <- c("ECA722", "ECA744", "ECA347", "ECA742", "ECA733", "XZ2019", "ECA703",
-#                   "ECA807", "NIC251", "JU782", "NIC265", "WN2001", "ECA928", "QX1212",
-#                   "ECA923", "ECA738", "XZ1515", "ECA705", "ECA743", "ECA592", "ECA594",
-#                   "ECA930", "ED3005", "MY18", "MY795", "JU2829", "JU2016", "MY518",
-#                   "JU2017", "JU2513", "MY2713", "JU2841", "NIC272", "NIC276", "JU323",
-#                   "JU3169", "NIC269", "JU2522", "JU2001", "JU2619", "JU2838", "BRC20263",
-#                   "JU2811", "QG2846", "QG2825", "QG2836", "JU3144", "XZ1735", "QW947",
-#                   "NIC528", "ED3077", "NIC1119", "ED3040", "CB4852", "QG2843", "JU2825",
-#                   "JU2257", "JU394", "NIC1049", "JU2575", "WN2066", "JU2853", "JU1249",
-#                   "JU367", "WN2064", "JU2907", "JU2572", "JU1792", "MY2147", "NIC511",
-#                   "JU2586", "NIC515", "NIC266", "EG4349", "JU1666", "MY772", "JU1530",
-#                   "NIC166", "NIC236", "JU847", "NIC195", "JU1212", "JU1246", "JU1200",
-#                   "PX179", "CB4854", "NIC231", "MY1", "JU310", "JU3128", "ED3046",
-#                   "JU2464", "ED3011", "PB306", "RC301", "GXW1", "JU3225", "MY2585",
-#                   "NIC267", "ED3048", "JU393", "NIC501", "JU2106", "WN2050", "JU2610",
-#                   "JU2250", "JU792", "JU1934", "JU3132", "CB4932", "NIC242", "NIC207",
-#                   "JU2576", "WN2063", "JU2592", "JU311", "NIC526", "NIC527")
-
-# ==============================================================================
-# 2. DATA PREP
-# ==============================================================================
-# Filter: keep strains where BOTH AUC and regression have at least 2/5 conditions
-# with |average| > 5
-combined_heat_df <- bind_rows(
-  total_correlation_df_auc_no_control %>% filter(condition != "MO") %>% mutate(Metric = "AUC"),
-  total_correlation_df_regression_no_control %>% filter(condition != "MO") %>% mutate(Metric = "regression")
+# ---- data (same filter as main_figure2.R) --------------------------------------
+heat_df <- bind_rows(
+  total_correlation_df_auc_no_control        %>% filter(condition != "MO") %>% mutate(Metric = "AUC"),
+  total_correlation_df_regression_no_control %>% filter(condition != "MO") %>% mutate(Metric = "Slope")
 ) %>%
-  group_by(strain, Metric) %>%
-  mutate(passes = sum(average > 5 | average < -5) >= 2) %>%
-  group_by(strain) %>%
-  filter(all(passes)) %>%
-  ungroup() %>%
-  dplyr::select(-passes)
+  mutate(strain = as.character(strain), condition = as.character(condition)) %>%
+  group_by(strain, Metric) %>% mutate(passes = sum(abs(average) > z_cutoff) >= min_pathogens) %>%
+  group_by(strain) %>% filter(if (metric_rule == "both") all(passes) else any(passes)) %>% ungroup() %>% dplyr::select(-passes)
 
-heat_2a_df <- combined_heat_df   # unique name for Data S7; other scripts reuse "combined_heat_df"
+clust_matrix <- heat_df %>%
+  group_by(strain, condition) %>% summarise(average = mean(average), .groups = "drop") %>%
+  pivot_wider(names_from = condition, values_from = average) %>%
+  tibble::column_to_rownames("strain") %>% as.matrix()
 
-# ------------------------------------------------------------------------------
-# Hierarchical clustering (replaces phylogeny-based ordering)
-# ------------------------------------------------------------------------------
-# Build a strain x condition matrix, averaged across Metric, purely to derive
-# ONE consistent row/column order shared by both the AUC and regression facets.
-clust_matrix <- combined_heat_df %>%
-  group_by(strain, condition) %>%
-  summarise(average = mean(average, na.rm = TRUE), .groups = "drop") %>%
-  tidyr::pivot_wider(names_from = condition, values_from = average) %>%
-  tibble::column_to_rownames("strain") %>%
-  as.matrix()
-
-# Cluster strains (rows -> y axis) and conditions (columns -> x axis)
-strain_hclust    <- hclust(dist(clust_matrix), method = "average")
+strain_dist <- if (row_distance == "cosine") {
+  row_norm <- sqrt(rowSums(clust_matrix^2))
+  as.dist(1 - (clust_matrix %*% t(clust_matrix)) / (row_norm %o% row_norm))
+} else dist(clust_matrix)
+strain_hclust    <- hclust(strain_dist, method = "average")
 condition_hclust <- hclust(dist(t(clust_matrix)), method = "average")
 
-# Convert the strain dendrogram into a ggtree-compatible tree object
-strain_dendrogram <- ape::as.phylo(strain_hclust)
+strain_order <- rownames(clust_matrix)[strain_hclust$order]       # left -> right
+cond_order   <- colnames(clust_matrix)[condition_hclust$order]    # top  -> bottom
+n_strain <- length(strain_order); n_cond <- length(cond_order)
+x_limits <- c(-1.2, n_strain + 0.5)                                # room at the left for the colour keys
 
-# Extract the tip order exactly as ggtree will draw it, so the heatmap's
-# y-axis lines up with the dendrogram (don't just trust strain_hclust$order -
-# ggtree's plotting order can differ slightly in y-position bookkeeping)
-tree_tip_order <- ggtree(strain_dendrogram)$data %>%
-  filter(isTip) %>%
-  arrange(y) %>%
-  pull(label)
+# Strain-name size: the largest (up to `txt`) that fits the column width without names touching.
+left_mm   <- if (short_pathogen_labels) 18 else 37                 # space taken by the labels left of the heatmap
+column_mm <- (fig_width_mm - left_mm - 4) / 1.05 / (n_strain + 1.7)
+strain_pt <- min(txt, floor(2 * 0.80 * column_mm / (0.716 * 0.3528)) / 2)     # capital-letter height = 0.716 x point size
+if (strain_pt < min_strain_pt) stop(sprintf("%d strains only fit at %.1f pt, below min_strain_pt = %s.", n_strain, strain_pt, min_strain_pt))
+dot_size  <- max(0.6, 0.95 * column_mm / 2.6)                      # significance dots shrink with the columns
+message(sprintf("Heatmap: %d strains, columns %.2f mm wide, strain names at %.1f pt", n_strain, column_mm, strain_pt))
 
-condition_order_clustered <- colnames(clust_matrix)[condition_hclust$order]
+heat_df <- heat_df %>%
+  mutate(pos = match(strain, strain_order),
+         condition = factor(condition, levels = rev(cond_order)),
+         Metric = factor(Metric, levels = c("AUC", "Slope")))
 
-# Condition dendrogram data, duplicated once per Metric so its facet panel
-# widths line up with the AUC / regression facets in faceted_heatmaps
-condition_dendro_data <- dendro_data(as.dendrogram(condition_hclust), type = "rectangle")
+# ---- significance calls: AUC and slope tested separately (significance_limma.R) ------------
+sig_label <- sprintf("FDR < %s vs. uninfected control", format(fdr_threshold))     # legend text for the dots
+sig_calls <- bind_rows(
+  phenomip_significance %>% filter(control == "no") %>% transmute(strain, condition_chr = condition, Metric = "AUC",   FDR = auc_FDR),
+  phenomip_significance %>% filter(control == "no") %>% transmute(strain, condition_chr = condition, Metric = "Slope", FDR = slope_FDR))
 
-condition_dendro_segments <- bind_rows(
-  condition_dendro_data$segments %>% mutate(Metric = "AUC"),
-  condition_dendro_data$segments %>% mutate(Metric = "regression")
-) %>%
-  mutate(Metric = factor(Metric, levels = c("AUC", "regression")))
+sig_df <- heat_df %>%
+  mutate(condition_chr = as.character(condition), Metric_chr = as.character(Metric)) %>%
+  left_join(sig_calls %>% rename(Metric_chr = Metric), by = c("strain", "condition_chr", "Metric_chr"))
+if (anyNA(sig_df$FDR)) warning(sum(is.na(sig_df$FDR)), " heatmap cells have no significance result")
+fig2_significance <- sig_df %>% dplyr::select(strain, condition = condition_chr, Metric = Metric_chr, standardised_difference = average, FDR)
+sig_df <- sig_df %>% filter(!is.na(FDR), FDR < fdr_threshold)       # one dot per significant cell, in its own block
 
-condition_dendrogram <- ggplot(condition_dendro_segments) +
-  geom_segment(aes(x = x, y = y, xend = xend, yend = yend), linewidth = 0.3) +
-  facet_wrap(~ Metric, ncol = 2) +
-  scale_x_continuous(expand = expansion(add = 0.6)) +
-  scale_y_reverse(expand = expansion(mult = c(0.05, 0))) +
-  theme_void(base_size = 8) +
-  theme(
-    strip.text = element_blank(),
-    plot.margin = margin(-5, 0, 0, -10)
-  )
+# ---- A1: strain dendrogram (top) -----------------------------------------------
+strain_segments <- dendro_data(as.dendrogram(strain_hclust), type = "rectangle")$segments
+strain_tree <- ggplot(strain_segments) +
+  geom_segment(aes(x = x, y = y, xend = xend, yend = yend), linewidth = 0.25, lineend = "square") +
+  scale_x_continuous(limits = x_limits, expand = c(0, 0)) +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.02))) +
+  theme_void(base_size = txt, base_family = fig_font) + theme(plot.margin = margin(0, 0, 0, 0))
 
-# Apply clustered orders as factor levels
-combined_heat_df <- combined_heat_df %>%
-  mutate(
-    strain    = factor(strain, levels = tree_tip_order),
-    condition = factor(condition, levels = condition_order_clustered)
-  )
-
-# Strains remaining after filtering
-filtered_strains <- unique(as.character(combined_heat_df$strain))
-
-# Tree (dendrogram from hierarchical clustering, with tip labels)
-tree <- ggtree(strain_dendrogram, branch.length = "none") +
-  geom_tiplab(size = 1.5, align = TRUE, linesize = 0.2) +
-  scale_x_continuous(expand = expansion(mult = c(0, 0.08))) +
-  theme(plot.margin = margin(0, -5, 0, 0))
-
-newick_2a <- write.tree(strain_dendrogram, file = "")
-tree_2a_df <- data.frame(newick = newick_2a)
-
-# ==============================================================================
-# 3. BUILD PLOTS
-# ==============================================================================
-
-# Panel A: Tree + Heatmaps
-faceted_heatmaps <- ggplot(combined_heat_df, aes(x = condition, y = strain, fill = average)) +
-  geom_tile() +  
-  scale_fill_gradient2(low = "blue", mid = "white", high = "red", midpoint = 0, limits = c(-10, 10), oob = squish, name = "Z-score") +
-  scale_x_discrete(labels = label_conditions) +    # full pathogen names
-  facet_wrap(~ Metric, ncol = 2) +
+# ---- A2: heatmap ---------------------------------------------------------------
+is_featured <- strain_order %in% featured
+heatmap_2a <- ggplot(heat_df, aes(x = pos, y = condition)) +
+  geom_tile(aes(fill = average), colour = "white", linewidth = 0.15) +
+  geom_point(data = sig_df, aes(shape = sig_label), size = dot_size, stroke = 0.25,               # significant pairs
+             fill = "black", colour = "white") +
+  scale_shape_manual(values = setNames(21, sig_label), name = NULL) +
+  geom_rect(data = data.frame(pos = which(is_featured)), inherit.aes = FALSE,                 # box the panel-B strains
+            aes(xmin = pos - 0.5, xmax = pos + 0.5, ymin = 0.5, ymax = n_cond + 0.5),
+            fill = NA, colour = "black", linewidth = 0.45) +
+  geom_point(data = data.frame(condition = factor(cond_order, levels = rev(cond_order))),     # colour key for panel B
+             aes(x = -0.35, colour = condition), shape = 15, size = 2.1, show.legend = FALSE) +
+  scale_colour_manual(values = cond_colors) +
+  scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B", midpoint = 0,
+                       limits = c(-10, 10), oob = squish, breaks = c(-10, -5, 0, 5, 10),
+                       labels = c("\u2264 \u221210", "\u22125", "0", "5", "\u2265 10"),
+                       name = "Standardised difference vs. uninfected control (blue: less fit on the pathogen; red: fitter)") +
+  scale_x_continuous(breaks = seq_len(n_strain), labels = strain_order, limits = x_limits, expand = c(0, 0)) +
+  scale_y_discrete(labels = heatmap_row_labels, expand = c(0, 0)) +
+  facet_grid(Metric ~ ., switch = "y") +
   labs(x = NULL, y = NULL) +
-  scale_y_discrete(expand = c(0, 0)) +
-  theme_bw(base_size = 8) +
+  theme_minimal(base_size = txt, base_family = fig_font) +
   theme(
-    axis.text.y = element_blank(), axis.ticks.y = element_blank(), axis.ticks.length.y = unit(0, "pt"),
-    axis.text.x = element_text(angle = 45, hjust = 1, size = 6), axis.title.x = element_text(size = 8),
-    strip.text = element_text(size = 8, face = "bold"),
-    legend.position = "top", legend.text = element_text(size = 6), legend.title = element_text(size = 8),
-    legend.key.height = unit(3, "mm"), legend.key.width = unit(10, "mm"),
-    plot.margin = margin(0, 0, -15, -10)
-  )
-
-# Spacer to sit below the tree, matching the tree's column width
-tree_corner_spacer <- plot_spacer()
-
-plot_2a <- (tree + faceted_heatmaps) / (tree_corner_spacer + condition_dendrogram) +
-  plot_layout(widths = c(0.9, 4), heights = c(6, 0.7))
-plot_2a
-
-normality_2a <- combined_heat_df %>%
-  dplyr::group_by(Metric) %>%
-  dplyr::summarize(
-    n         = sum(!is.na(average)),
-    shapiro_W = unname(shapiro.test(average)$statistic),
-    shapiro_p = shapiro.test(average)$p.value,
-    .groups = "drop"
-  )
-
-normality_2a
-
-# Panel B: Averaged Growth Curves
-four_strain_averaged <- abundance_df_withg4 %>%
-  filter(strain %in% c("JU2610", "ED3005", "JU2522", "WN2050", "JU2250")) %>%
-  group_by(strain, condition, generation) %>%
-  summarise(avg_abundance = mean(abundance, na.rm = TRUE), .groups = "drop") %>%
-  mutate(strain = factor(strain, levels = c("JU2610", "ED3005", "JU2522", "WN2050", "JU2250")))
-
-plot_2b_faceted <- ggplot(four_strain_averaged, aes(x = generation, y = avg_abundance, color = condition, group = condition)) +
-  geom_point() + geom_line() +
-  scale_colour_discrete(breaks = c("MO", "PA", "PV", "M395", "M114", "M117"),   # legend order
-                        labels = label_conditions, name = "Condition") +   # full names; MO = uninfected control
-  facet_wrap(~strain, ncol = 3, scales = "free_y") +
-  labs(x = "Generation", y = "Average strain abundance (log₂ fold change vs. generation 4)") +
-  theme_bw(base_size = 8) +
-  theme(
-    axis.title = element_text(size = 8), axis.text = element_text(size = 6),
-    strip.text = element_text(size = 8, face = "bold"),
-    legend.title = element_text(size = 8), legend.text = element_text(size = 6),
-    plot.margin = margin(-15, 0, 0, 0)
+    panel.grid = element_blank(), panel.spacing.y = unit(2, "mm"),
+    strip.placement = "outside", strip.text.y.left = element_text(size = txt, face = "bold", angle = 90),
+    axis.text.y = element_text(size = txt_small, colour = "black"),
+    axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, size = strain_pt,
+                               face = ifelse(is_featured, "bold", "plain"),
+                               colour = ifelse(is_featured, "black", "grey30")),
+    axis.ticks = element_blank(),
+    legend.position = "top", legend.justification = "right",
+    legend.title = element_text(size = txt), legend.text = element_text(size = txt_small),
+    legend.key.height = unit(2.5, "mm"), legend.key.width = unit(13, "mm"),
+    legend.margin = margin(0, 0, 0, 0), legend.box.margin = margin(0, 0, -4, 0),
+    legend.box = "horizontal", legend.box.just = "bottom", legend.spacing.x = unit(4, "mm"),
+    plot.margin = margin(0, 0, 0, 0)
   ) +
-  guides(colour = guide_legend(ncol = 1))
+  guides(fill = guide_colourbar(title.position = "top", title.hjust = 1, order = 2))
+# key for the dots: a narrow key so the label sits next to it (the setting moved between ggplot2 versions)
+dot_key <- list(size = 1.6, fill = "black", colour = "black")
+heatmap_2a <- heatmap_2a + guides(shape = if (packageVersion("ggplot2") >= "3.5.0") {
+  guide_legend(order = 1, override.aes = dot_key, theme = theme(legend.key.width = unit(3, "mm")))
+} else guide_legend(order = 1, override.aes = dot_key, keywidth = unit(3, "mm")))
 
-# ==============================================================================
-# 4. FINAL ASSEMBLY (Aligned & Font-Synchronized)
-# ==============================================================================
+# ---- A3: condition dendrogram (right), one copy per metric so it lines up -------
+cond_segments <- dendro_data(as.dendrogram(condition_hclust), type = "rectangle")$segments
+cond_tree <- bind_rows(mutate(cond_segments, Metric = "AUC"), mutate(cond_segments, Metric = "Slope")) %>%
+  mutate(Metric = factor(Metric, levels = c("AUC", "Slope"))) %>%
+  ggplot() +
+  geom_segment(aes(x = y, y = n_cond + 1 - x, xend = yend, yend = n_cond + 1 - xend), linewidth = 0.25, lineend = "square") +
+  scale_y_continuous(limits = c(0.5, n_cond + 0.5), expand = c(0, 0)) +
+  scale_x_continuous(expand = expansion(mult = c(0.05, 0.05))) +
+  facet_grid(Metric ~ .) +
+  theme_void(base_size = txt, base_family = fig_font) +
+  theme(strip.text = element_blank(), panel.spacing.y = unit(2, "mm"), plot.margin = margin(0, 0, 0, 0))
 
-# 1. Wrap the plots to prevent facet-tagging issues
-p1 <- wrap_elements(plot_2a)
-p2 <- wrap_elements(plot_2b_faceted)
+# ---- B: growth curves ------------------------------------------------------------
+curve_df <- abundance_df_withg4 %>%
+  filter(strain %in% featured) %>%
+  group_by(strain, condition, generation) %>%
+  summarise(mean = mean(abundance, na.rm = TRUE), lo = min(abundance, na.rm = TRUE),
+            hi = max(abundance, na.rm = TRUE), .groups = "drop") %>%
+  mutate(strain = factor(strain, levels = strain_order[is_featured]),            # same left-to-right order as panel A
+         condition = factor(condition, levels = c("MO", cond_order)))
 
-# 2. Assemble with matching font size and plain (non-bold) weight
-final_figure_2 <- (p1 / p2) +
-  plot_layout(heights = c(2.4, 1.6), guides = "collect") +
-  plot_annotation(tag_levels = 'A') &
+curves <- ggplot(curve_df, aes(x = generation, y = mean, colour = condition, group = condition)) +
+  geom_hline(yintercept = 0, colour = "grey80", linewidth = 0.3) +
+  geom_linerange(aes(ymin = lo, ymax = hi), linewidth = 0.35, alpha = 0.55, show.legend = FALSE) +   # replicate range
+  geom_line(aes(linetype = condition), linewidth = 0.55) +
+  geom_point(size = 0.9) +
+  scale_colour_manual(values = cond_colors, labels = label_conditions, name = NULL) +
+  scale_linetype_manual(values = cond_linetypes, labels = label_conditions, name = NULL) +
+  scale_x_continuous(breaks = c(4, 5, 7, 9)) +
+  facet_wrap(~ strain, nrow = 1) +
+  labs(x = "Generation",
+       y = expression(atop("Median-centred strain abundance", "(" * log[2] * " fold change vs. generation 4)"))) +
+  theme_bw(base_size = txt, base_family = fig_font) +
   theme(
-    plot.tag = element_text(size = 10, face = "plain"),
-    plot.tag.position = "topleft"
-  )
-# Export (Consider setting height to 220mm to match Figure 1's canvas ratio if they still look off)
-ggsave("Figure_2_Final.pdf", 
-       plot = final_figure_2, 
-       width = 180, 
-       height = 220, 
-       units = "mm", 
-       device = cairo_pdf)
+    panel.grid.minor = element_blank(), panel.grid.major = element_line(linewidth = 0.2),
+    strip.text = element_text(size = txt, face = "bold"), strip.background = element_rect(fill = "grey92", linewidth = 0.3),
+    axis.title = element_text(size = txt), axis.text = element_text(size = txt_small, colour = "black"),
+    legend.position = "bottom", legend.text = element_text(size = txt_small), legend.key.width = unit(7, "mm"),
+    legend.key.height = unit(3.5, "mm"), legend.margin = margin(-4, 0, 0, 0)
+  ) +
+  guides(colour = guide_legend(nrow = 2, byrow = TRUE), linetype = guide_legend(nrow = 2, byrow = TRUE))
+# left-align the legend labels (the setting moved between ggplot2 versions)
+curves <- curves + if (packageVersion("ggplot2") >= "3.5.0") theme(legend.text = element_text(size = txt_small, hjust = 0)) else theme(legend.text.align = 0)
+
+# ---- objects for supp_data.R (Data S6-S8, Stats S5) ------------------------------------
+tree_2a_df <- data.frame(newick = ape::write.tree(ape::as.phylo(strain_hclust), file = ""))
+heat_2a_df <- heat_df %>% dplyr::select(pool, strain, condition, Metric, standardised_difference = average) %>%
+  mutate(condition = as.character(condition), Metric = as.character(Metric))
+four_strain_averaged <- curve_df %>% mutate(strain = as.character(strain), condition = as.character(condition)) %>%
+  rename(mean_abundance = mean, min_replicate = lo, max_replicate = hi)
+normality_2a <- heat_2a_df %>% group_by(Metric) %>%
+  summarise(n = n(), shapiro_W = unname(shapiro.test(standardised_difference)$statistic),
+            shapiro_p = shapiro.test(standardised_difference)$p.value, .groups = "drop")
+
+# ---- assemble ----------------------------------------------------------------------
+panel_a <- strain_tree + plot_spacer() + heatmap_2a + cond_tree +
+  plot_layout(ncol = 2, widths = c(1, 0.05), heights = c(0.42, 1), guides = "collect") &
+  theme(legend.position = "top", legend.justification = "right")
+
+figure_2_alt <- wrap_elements(full = panel_a) / wrap_elements(full = curves) +
+  plot_layout(heights = c(1.22, 1)) +
+  plot_annotation(tag_levels = "A",
+                  theme = theme(plot.margin = margin(2, 2, 2, 2, "pt"))) &     # 2-pt white border, as PLOS recommends
+  theme(plot.tag = element_text(size = tag_size, face = "plain", family = fig_font))
+
+# ---- save -----------------------------------------------------------------------------
+# For a PLOS submission a TIFF can be made with save_figure(figure_2_alt, "Fig2.tif", rows = 3).
+save_figure(figure_2_alt, pdf_file, rows = 2)

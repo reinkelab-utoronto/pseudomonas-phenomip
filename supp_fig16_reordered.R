@@ -1,276 +1,188 @@
-library(plyr)     # loaded BEFORE dplyr so dplyr's mutate/summarise take precedence
-library(ape)
-library(ggtree)
+# Supp. Fig. S16 (previously S24). Object names (e.g. for supp_data.R) are unchanged for now.
 library(ggplot2)
 library(dplyr)
 library(tidyr)
-library(tibble)
-library(patchwork)
-library(scales)
-library(dendextend)
-library(data.table)
-library(gplots)
-library(ggdendro)
-library(reshape2)
-library(grid)
-library(cluster)
-library(stringr)
-library(pracma)
-library(rstatix)
-library(writexl)
 library(readr)
-library(cowplot)
-library(pheatmap)
-library(corrplot)
+library(patchwork)
 
-# ==============================================================================
-# 1. LOAD & PREP DATA
-# ==============================================================================
-final_freezing_plan <- read.csv("final_freezing_plan.csv")
-pool_one <- c(1, 4, 9, 11, 16)
-pool_two <- c(2,3,6,8, 15)
-pool_three <- c(10,12,14)
-pool_four <- c(5,7,13)
-controls <- c("CB4856", "JU1400", "VC20019")
-
-pool <- c()
-for (i in 1:nrow(final_freezing_plan)) {
-  subpool <- final_freezing_plan[i, "Subpool"]
-  if (subpool %in% pool_one) {
-    pool <- append(pool, "pool1")
-  } else if (subpool %in% pool_two) {
-    pool <- append(pool, "pool2")
-  } else if (subpool %in% pool_three) {
-    pool <- append(pool, "pool3")
-  } else if (subpool %in% pool_four) {
-    pool <- append(pool, "pool4")
-  } else if (identical(subpool, "Control")) {
-    pool <- append(pool, "control")
-  } else {
-    pool <- append(pool, "removed")
-  }
-}
-final_freezing_plan$pool <- pool
-
-bac <- read.csv("bac_all3data.csv")
-mic <- read.csv("mic_all3data.csv")
-
-pathogens <- rbind(bac, mic)
-
-pathogens <- pathogens %>%
-  filter(!strain %in% controls) %>%
-  filter(!(condition %in% c("MO-mic", "MO-bac"))) # Remove MO conditions
-
-AUC <- pathogens %>% filter(method == "AUC")
-slope <- pathogens %>% filter(method == "slope")
-
-# ==============================================================================
-# 2. SHARED SETTINGS & FACTORS
-# ==============================================================================
-pool_colors <- c("pool1" = "purple", "pool2" = "green", "pool3" = "orange",
-                 "pool4" = "violet", "control" = "pink", "did_not_freeze" = "grey50")
-
-# Enforced condition order from your clustering sources (excluding MOs)
-condition_levels <- c("PP", "M2", "LVS", "M1", "MA", "LUA", "M5", "PV", "PA", "M117", "M114", "M395")
-
-# Dendrogram-derived strain vectors (heatmap row order)
-# Heatmap row orders are read from the dendrograms below (section 5)
-
-
-# ==============================================================================
-# 3. CLUSTERING HELPER (shared by the figure and the tree export)
-# ==============================================================================
-cluster_trees <- function(df) {
-  wide_matrix <- df %>%
-    dplyr::select(strain, condition, value) %>%
-    pivot_wider(names_from = condition, values_from = value) %>%
-    column_to_rownames("strain") %>%
-    as.matrix()
-  wide_matrix <- wide_matrix[complete.cases(wide_matrix), ]
-  
-  # Strains (y-axis): Euclidean distance, complete linkage
-  hc <- hclust(dist(wide_matrix), method = "complete")
-  
-  # Conditions (x-axis), rotated to condition_levels as drawn
-  col_hc   <- hclust(dist(t(wide_matrix)), method = "complete")
-  col_dend <- dendextend::rotate(as.dendrogram(col_hc), order = condition_levels)
-  
-  list(wide_matrix    = wide_matrix,
-       strain_tree    = as.phylo(hc),
-       condition_tree = as.phylo(as.hclust(col_dend)))
-}
-
-# Tip order as ggtree draws it (bottom to top), to compare with the heatmap rows
-tip_order <- function(phy) {
-  ggtree(phy)$data %>% filter(isTip) %>% arrange(y) %>% pull(label)
-}
-
-# ==============================================================================
-# 4. HELPER: Build One Tree + Heatmap Panel
-# ==============================================================================
-build_panel <- function(df, strain_names, show_legend = TRUE) {
-  
-  # Clustering (same function used for the tree export)
-  cl          <- cluster_trees(df)
-  wide_matrix <- cl$wide_matrix
-  tree        <- cl$strain_tree
-  col_tree    <- cl$condition_tree
-  
-  # Re-shape for ggplot
-  tidy_heatmap_df <- as.data.frame(wide_matrix) %>%
-    rownames_to_column("strain") %>%
-    pivot_longer(-strain, names_to = "condition", values_to = "average") %>%
-    mutate(
-      strain    = factor(strain, levels = strain_names),
-      condition = factor(condition, levels = condition_levels)
-    )
-  
-  # Match pool directly from the processed dataset mapping
-  pool_mapping <- df %>% distinct(strain, pool)
-  all_strains_pool <- vapply(as.character(tidy_heatmap_df$strain), function(s) {
-    p <- pool_mapping$pool[pool_mapping$strain == s]
-    if (length(p) > 0 && !is.na(p[1])) as.character(p[1]) else "did_not_freeze"
-  }, character(1))
-  
-  tidy_heatmap_df$pool <- factor(all_strains_pool,
-                                 levels = c("pool1", "pool2", "pool3", "pool4", "did_not_freeze"))
-  
-  # Align y-axis label colors with factor levels
-  y_axis_colors <- pool_colors[
-    as.character(tidy_heatmap_df$pool)[match(levels(tidy_heatmap_df$strain), tidy_heatmap_df$strain)]
-  ]
-  
-  # ==============================
-  # PLOT ADJUSTMENTS HERE
-  # ==============================
-  # Row Tree Plot (Left) - expand=c(0,0) and extreme negative right margin
-  tree_plot <- ggtree(tree, branch.length = "none") +
-    scale_x_continuous(expand = c(0, 0)) +
-    scale_y_continuous(expand = c(0, 0.5)) +
-    coord_cartesian(clip = "off") +
-    theme(
-      plot.margin = margin(0, -80, 0, 0),
-      plot.background = element_blank(),
-      panel.background = element_blank()
-    )
-  
-  # Column Tree Plot (Bottom, flipped & reversed to face the heatmap)
-  col_tree_plot <- ggtree(col_tree, branch.length = "none") +
-    coord_flip() +
-    scale_y_reverse(expand = c(0, 0.5)) +
-    theme(
-      plot.margin = margin(0, 0, 0, 0),
-      axis.text = element_blank(),
-      axis.title = element_blank(),
-      axis.ticks = element_blank()
-    )
-  
-  # Heatmap Plot (Right) - Removed invisible y-axis ticks and lengths, bumped negative left margin
-  heatmap_plot <- ggplot(tidy_heatmap_df, aes(x = condition, y = strain, fill = average)) +
-    geom_tile() +
-    scale_fill_gradient2(
-      low = "blue", mid = "white", high = "red", midpoint = 0,
-      limits = c(-10, 10),
-      oob = squish,
-      name = "Average modified Z-score"
-    ) +
-    scale_x_discrete(expand = c(0, 0.5)) +
-    scale_y_discrete(guide = guide_axis(n.dodge = 1), expand = c(0, 0.5)) +
-    labs(x = "", y = "") +
-    theme_bw(base_size = 8) +
-    theme(
-      axis.text.x = element_text(angle = 45, hjust = 1, size = 6),
-      axis.text.y = element_text(size = 4, color = y_axis_colors),
-      axis.ticks.y = element_blank(),
-      axis.ticks.length.y = unit(0, "pt"),
-      axis.title  = element_text(size = 8),
-      legend.position = "top",
-      legend.text  = element_text(size = 6),
-      legend.title = element_text(size = 8),
-      legend.key.height = unit(3, "mm"),
-      legend.key.width  = unit(10, "mm"),
-      plot.title    = element_text(size = 8, face = "bold"),
-      plot.margin = margin(0, 0, 0, -30),
-      plot.background = element_blank()
-    )
-  
-  # Patchwork logic to combine the 3 structural elements
-  if (show_legend) {
-    design <- "
-      #D
-      AC
-      #B
-    "
-    panel <- tree_plot + col_tree_plot + heatmap_plot + guide_area() +
-      plot_layout(design = design, widths = c(0.5, 2), heights = c(0.2, 2, 0.1), guides = "collect") &
-      theme(plot.margin = margin(0, 0, 0, 0))
-  } else {
-    design <- "
-      AC
-      #B
-    "
-    heatmap_plot <- heatmap_plot + theme(legend.position = "none")
-    panel <- tree_plot + col_tree_plot + heatmap_plot +
-      plot_layout(design = design, widths = c(0.5, 2), heights = c(2, 0.1)) &
-      theme(plot.margin = margin(0, 0, 0, 0))
-  }
-  
-  wrap_elements(panel)
-}
-
-# ==============================================================================
-# 5. TREES + ALIGNMENT CHECK
-# ==============================================================================
-trees_A <- cluster_trees(AUC)     # Panel A (AUC)
-trees_B <- cluster_trees(slope)   # Panel B (regression/slope)
-
-# Heatmap rows follow the dendrogram tips, so rows and tree always line up
-strain_names_auc <- tip_order(trees_A$strain_tree)
-strain_names_slope <- tip_order(trees_B$strain_tree)
-
-# ==============================================================================
-# 6. ASSEMBLE PLOTS
-# ==============================================================================
-
-# Panel A - AUC (Legend generated at the top)
-panel_A <- build_panel(AUC, strain_names_auc, show_legend = TRUE) &
-  theme(plot.margin = margin(t = 2, r = 0, b = -6, l = 0))
-
-# Panel B - Slope (No duplicate legend)
-panel_B <- build_panel(slope, strain_names_slope, show_legend = FALSE) &
-  theme(plot.margin = margin(t = -6, r = 0, b = 0, l = 0))
-
-# Combine Panel A on top of Panel B
-supp_fig16 <- panel_A / panel_B +
-  plot_layout(
-    heights = c(1, 1)
-  ) +
-  plot_annotation(
-    tag_levels = "A",
-    theme = theme(
-      plot.tag = element_text(size = 10, face = "bold"),
-      plot.tag.position = "topleft"
-    )
-  ) &
+# 1. Define a shared, compact theme matching your previous figures
+supp_theme <- theme_bw(base_size = 8) +
   theme(
-    plot.margin = margin(0, 2, 0, 2)
+    legend.position = "bottom",
+    plot.title = element_text(size = 8, face = "bold", hjust = 0),
+    axis.title = element_text(size = 8),
+    axis.text = element_text(size = 6),
+    strip.text = element_text(size = 7, face = "bold"),
+    legend.title = element_text(size = 8),
+    legend.text = element_text(size = 6),
+    legend.key.size = unit(3, "mm"),
+    legend.box = "horizontal",
+    legend.margin = margin(t = 0, r = 0, b = 0, l = 0),
+    legend.box.margin = margin(t = -5, r = 0, b = 0, l = 0) # Pull legend up slightly
   )
 
-# ==============================================================================
-# 7. EXPORT FIGURE
-# ==============================================================================
-ggsave("supp_fig16.pdf",
-       plot = supp_fig16,
-       width = 180,
-       height = 220,
-       units = "mm",
+# 2. Define a function to process a single TSV and return combined G8+G6 plots
+process_combined_bsa <- function(strain_name, file_path) {
+  
+  # A. Read the TSV
+  df <- read_tsv(file_path, col_names = c(
+    "chrom", "pos", 
+    "G6_PA1", "G6_PA2", "G6_uni1", "G6_uni2", 
+    "G8_PA1", "G8_PA2", "G8_uni1", "G8_uni2"
+  ), show_col_types = FALSE)
+  
+  # B. Separate the comma-delimited counts and remove MtDNA
+  df_sep <- df %>%
+    separate(G6_PA1,  c("g6_m1_r", "g6_m1_a"), sep=",", convert=TRUE) %>%
+    separate(G6_PA2,  c("g6_m2_r", "g6_m2_a"), sep=",", convert=TRUE) %>%
+    separate(G6_uni1, c("g6_u1_r", "g6_u1_a"), sep=",", convert=TRUE) %>%
+    separate(G6_uni2, c("g6_u2_r", "g6_u2_a"), sep=",", convert=TRUE) %>%
+    separate(G8_PA1,  c("g8_m1_r", "g8_m1_a"), sep=",", convert=TRUE) %>%
+    separate(G8_PA2,  c("g8_m2_r", "g8_m2_a"), sep=",", convert=TRUE) %>%
+    separate(G8_uni1, c("g8_u1_r", "g8_u1_a"), sep=",", convert=TRUE) %>%
+    separate(G8_uni2, c("g8_u2_r", "g8_u2_a"), sep=",", convert=TRUE) %>%
+    filter(chrom != "MtDNA")
+  
+  # C. Apply depth filter (>= 10 for ALL samples) and calculate AF
+  df_filt <- df_sep %>%
+    filter(
+      (g6_m1_r + g6_m1_a) >= 10, (g6_m2_r + g6_m2_a) >= 10,
+      (g6_u1_r + g6_u1_a) >= 10, (g6_u2_r + g6_u2_a) >= 10,
+      (g8_m1_r + g8_m1_a) >= 10, (g8_m2_r + g8_m2_a) >= 10,
+      (g8_u1_r + g8_u1_a) >= 10, (g8_u2_r + g8_u2_a) >= 10
+    ) %>%
+    mutate(
+      g6_m1_AF = g6_m1_r / (g6_m1_r + g6_m1_a),
+      g6_m2_AF = g6_m2_r / (g6_m2_r + g6_m2_a),
+      g6_u1_AF = g6_u1_r / (g6_u1_r + g6_u1_a),
+      g6_u2_AF = g6_u2_r / (g6_u2_r + g6_u2_a),
+      g8_m1_AF = g8_m1_r / (g8_m1_r + g8_m1_a),
+      g8_m2_AF = g8_m2_r / (g8_m2_r + g8_m2_a),
+      g8_u1_AF = g8_u1_r / (g8_u1_r + g8_u1_a),
+      g8_u2_AF = g8_u2_r / (g8_u2_r + g8_u2_a),
+      pos_Mb = pos / 1e6,
+      chrom = factor(chrom, levels=c("I","II","III","IV","V","X"))
+    )
+  
+  # D. Format Allele Frequency data for plotting
+  df_af <- df_filt %>%
+    dplyr::select(chrom, pos_Mb, ends_with("_AF")) %>%
+    pivot_longer(cols = ends_with("_AF"), names_to = "sample", values_to = "AF")
+  
+  # E. Calculate Odds Ratios
+  clamp <- function(p) { ifelse(p == 1, 1 - 1e-6, ifelse(p == 0, 1e-6, p)) }
+  
+  df_or <- df_filt %>%
+    mutate(
+      o_g6_m1 = clamp(g6_m1_AF) / (1 - clamp(g6_m1_AF)),
+      o_g6_m2 = clamp(g6_m2_AF) / (1 - clamp(g6_m2_AF)),
+      o_g6_u1 = clamp(g6_u1_AF) / (1 - clamp(g6_u1_AF)),
+      o_g6_u2 = clamp(g6_u2_AF) / (1 - clamp(g6_u2_AF)),
+      o_g8_m1 = clamp(g8_m1_AF) / (1 - clamp(g8_m1_AF)),
+      o_g8_m2 = clamp(g8_m2_AF) / (1 - clamp(g8_m2_AF)),
+      o_g8_u1 = clamp(g8_u1_AF) / (1 - clamp(g8_u1_AF)),
+      o_g8_u2 = clamp(g8_u2_AF) / (1 - clamp(g8_u2_AF)),
+      
+      log10_OR_g6_r1 = log10(o_g6_m1 / o_g6_u1),
+      log10_OR_g6_r2 = log10(o_g6_m2 / o_g6_u2),
+      log10_OR_g8_r1 = log10(o_g8_m1 / o_g8_u1),
+      log10_OR_g8_r2 = log10(o_g8_m2 / o_g8_u2)
+    ) %>%
+    dplyr::select(chrom, pos_Mb, starts_with("log10_OR_")) %>%
+    pivot_longer(cols = starts_with("log10_OR_"), names_to = "group", values_to = "log10_OR")
+  
+  # F. Plot Allele Frequency (8 lines mapped to Supp Fig 18 colors)
+  p_af <- ggplot(df_af, aes(x = pos_Mb, y = AF, color = sample)) +
+    geom_smooth(method = "gam", formula = y ~ s(x, bs = "cs"), se = FALSE, linewidth = 0.8) +
+    facet_wrap(~chrom, scales = "free_x") +
+    scale_color_manual(
+      values = c(
+        "g8_m1_AF" = "darkgreen",  "g8_m2_AF" = "green3",    # 50% Pathogen mapping to high
+        "g6_m1_AF" = "orange",     "g6_m2_AF" = "gold",      # 10% Pathogen mapping to low
+        "g8_u1_AF" = "darkblue",   "g8_u2_AF" = "blue",      # 50% Ctrl
+        "g6_u1_AF" = "purple4",    "g6_u2_AF" = "purple"     # 10% Ctrl
+      ),
+      labels = c(
+        "g8_m1_AF" = "50% Pathogen (Rep 1)",
+        "g8_m2_AF" = "50% Pathogen (Rep 2)",
+        "g6_m1_AF" = "10% Pathogen (Rep 1)",
+        "g6_m2_AF" = "10% Pathogen (Rep 2)",
+        "g8_u1_AF" = "Uninfected 50% Ctrl (Rep 1)",
+        "g8_u2_AF" = "Uninfected 50% Ctrl (Rep 2)",
+        "g6_u1_AF" = "Uninfected 10% Ctrl (Rep 1)",
+        "g6_u2_AF" = "Uninfected 10% Ctrl (Rep 2)"
+      )
+    ) +
+    labs(
+      title = paste0(strain_name, ": Smoothed Allele Frequency"), 
+      x = "Genomic Position (Mb)", 
+      y = "N2 Allele Frequency", 
+      color = "Sample Group"
+    ) +
+    supp_theme +
+    guides(color = guide_legend(ncol = 2)) # Forces exactly 2 columns to prevent width cutoff
+  
+  # G. Plot Odds Ratio (4 lines mapped to Supp Fig 18 colors)
+  p_or <- ggplot(df_or, aes(x = pos_Mb, y = log10_OR, color = group)) +
+    geom_hline(yintercept = 0, linetype = "dashed", color = "grey") +
+    geom_smooth(method = "gam", formula = y ~ s(x, bs = "cs"), se = FALSE, linewidth = 0.8) +
+    facet_wrap(~chrom, scales = "free_x") +
+    scale_color_manual(
+      values = c(
+        "log10_OR_g8_r1" = "darkgreen", "log10_OR_g8_r2" = "green3",
+        "log10_OR_g6_r1" = "orange",    "log10_OR_g6_r2" = "gold"
+      ),
+      labels = c(
+        "log10_OR_g8_r1" = "50% vs Ctrl (Rep 1)",
+        "log10_OR_g8_r2" = "50% vs Ctrl (Rep 2)",
+        "log10_OR_g6_r1" = "10% vs Ctrl (Rep 1)",
+        "log10_OR_g6_r2" = "10% vs Ctrl (Rep 2)"
+      )
+    ) +
+    labs(
+      title = paste0(strain_name, ": Smoothed Log10 Odds Ratio"), 
+      x = "Genomic Position (Mb)", 
+      y = "log10 Odds Ratio (Infected/Control)", 
+      color = "Sample Group"
+    ) +
+    supp_theme +
+    guides(color = guide_legend(ncol = 2)) # Forces exactly 2 columns to prevent width cutoff
+  
+  return(list(af = p_af, or = p_or))
+}
+
+# 3. Process the data for both strains directly from TSVs
+plots_ju2522 <- process_combined_bsa("JU2522", "BSA_results/JU2522/JU2522_allele_depths.tsv")
+plots_wn2050 <- process_combined_bsa("WN2050", "BSA_results/WN2050/WN2050_allele_depths.tsv")
+
+# 4. Combine into a 2x2 grid with automatic A, B, C, D tagging and individual legends
+supp_fig_24 <- (plots_ju2522$af | plots_ju2522$or) /
+  (plots_wn2050$af | plots_wn2050$or) +
+  plot_annotation(
+    tag_levels = 'A',
+    theme = theme(
+      plot.tag = element_text(size = 10, face = "plain"),
+      plot.tag.position = "topleft"
+    )
+  )
+
+
+# 5. Export Supplementary Figure 19
+ggsave("supp_fig16.pdf", 
+       plot = supp_fig_24, 
+       width = 180, 
+       height = 220, 
+       units = "mm", 
        device = cairo_pdf)
 
-# ==============================================================================
-# 8. TREES FOR SUPPLEMENTARY DATA (Newick; clustering dendrograms,
-#    Euclidean distance, complete linkage)
-# ==============================================================================
-tree_s16a_strain_df    <- data.frame(newick = write.tree(trees_A$strain_tree,    file = ""))  # Panel A, y-axis
-tree_s16a_condition_df <- data.frame(newick = write.tree(trees_A$condition_tree, file = ""))  # Panel A, x-axis
-tree_s16b_strain_df    <- data.frame(newick = write.tree(trees_B$strain_tree,    file = ""))  # Panel B, y-axis
-tree_s16b_condition_df <- data.frame(newick = write.tree(trees_B$condition_tree, file = ""))  # Panel B, x-axis
+bsa24_cols <- c("chrom", "pos",
+                "G6_10pct_pathogen_rep1_REF_ALT", "G6_10pct_pathogen_rep2_REF_ALT",
+                "G6_uninfected_rep1_REF_ALT",     "G6_uninfected_rep2_REF_ALT",
+                "G8_50pct_pathogen_rep1_REF_ALT", "G8_50pct_pathogen_rep2_REF_ALT",
+                "G8_uninfected_rep1_REF_ALT",     "G8_uninfected_rep2_REF_ALT")
+
+raw_s24_ju2522 <- readr::read_tsv("BSA_results/JU2522/JU2522_allele_depths.tsv", col_names = bsa24_cols, show_col_types = FALSE)
+raw_s24_wn2050 <- readr::read_tsv("BSA_results/WN2050/WN2050_allele_depths.tsv", col_names = bsa24_cols, show_col_types = FALSE)
+
+# Must be below 1,048,576 (Excel's row limit)
+nrow(raw_s24_ju2522); nrow(raw_s24_wn2050)

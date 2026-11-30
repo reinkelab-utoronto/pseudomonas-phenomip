@@ -176,39 +176,142 @@ overall_PCA <- ggplot(pca_loadings_metadata, aes(x = PC1, y = PC2, shape = repli
 #  )
 
 # ==============================================================================
-# PANEL B: Broad-sense Heritability (formerly Panel E; retagged to B since the
-# species tree panel that used to sit here has moved to main_figure1.R)
+# PANEL B: broad-sense heritability per trait, with 95% CIs (Aaron's supp_fig7B_by_trait.R)
 # ==============================================================================
-h2_df_supp <- h2_df %>%
-  filter(! condition == "MO") %>%
-  mutate(broad_sense_heritability = broad_sense_heritability * 100)
+# One H2 per pathogen and metric, from all wild isolates together (not one per pool):
+#   standardised difference ~ pool + (1 | strain)        (pool is a fixed effect)
+#   H2 = strain variance / (strain variance + residual variance)
+# 95% CI: percentile bootstrap, resampling strains (both replicates together) within each pool.
+# The three control strains are in every pool and are left out (118 wild isolates).
+library(lme4)
 
-h2_df_supp$method[h2_df_supp$method == "AUC z-score"] <- "AUC"
-h2_df_supp$method[h2_df_supp$method == "regression slope z-score"] <- "regression"
+set.seed(20261124)
+n_boot        <- 1000          # bootstrap resamples (a few minutes; lower it while testing)
+drop_controls <- TRUE
+control_strains <- c("CB4856", "JU1400", "VC20019")
+s7_conditions <- c("PA", "PV", "M395", "M114", "M117")        # same order as Figure 2
+s7_condition_labels <- c(PA   = "italic('P. aeruginosa')~PA14",
+                         PV   = "italic('P. vranovensis')~BIGb446",
+                         M395 = "italic('P. canadensis')~MYb395",
+                         M114 = "italic('P. poae')~MYb114",
+                         M117 = "italic('P. poae')~MYb117")
+s7_axis_labels <- function(x) parse(text = s7_condition_labels[as.character(x)])
 
-total_h2_plot <- ggplot(h2_df_supp, aes(x = condition, y = broad_sense_heritability, fill = pool)) +
-  geom_bar(stat = "identity", position = "dodge") +
-  geom_text(aes(label = round(broad_sense_heritability, 2)), 
-            position = position_dodge(width = 0.9), 
-            vjust = -0.5, 
-            size = 5 / .pt) +  
-  facet_grid(~method) +
-  scale_fill_manual(values = pool_colors, name = "Pool") + 
-  labs(
-    y = "Broad-sense Heritability",
-    x = "Condition"
-  ) +
+h2_input <- bind_rows(
+  total_auc_df        %>% transmute(strain, pool, condition, z_score, method = "AUC"),
+  total_regression_df %>% transmute(strain, pool, condition, z_score, method = "Slope")
+) %>%
+  filter(condition != "MO") %>%
+  filter(!(drop_controls & strain %in% control_strains)) %>%
+  mutate(strain_id = paste(strain, pool, sep = "_"))
+
+h2_from_model <- function(df) {
+  vc <- as.data.frame(VarCorr(suppressMessages(
+    lmer(z_score ~ pool + (1 | strain_id), data = df))))
+  vc$vcov[vc$grp == "strain_id"] / sum(vc$vcov)
+}
+
+boot_h2 <- function(df) {
+  by_strain   <- split(df, df$strain_id)
+  strain_pool <- unique(df[, c("strain_id", "pool")])
+  ids_by_pool <- split(strain_pool$strain_id, strain_pool$pool)
+  replicate(n_boot, {
+    ids <- unlist(lapply(ids_by_pool, function(x) sample(x, length(x), replace = TRUE)))
+    bs <- bind_rows(lapply(seq_along(ids), function(i) {
+      d <- by_strain[[ids[i]]]; d$strain_id <- paste0("b", i); d
+    }))
+    h2_from_model(bs)
+  })
+}
+
+# Also used for Data S36 (one row per metric x pathogen: H2 and its 95% CI)
+h2_df_supp <- h2_input %>%
+  group_by(method, condition) %>%
+  group_modify(~ {
+    b <- boot_h2(.x)
+    data.frame(n_strains = n_distinct(.x$strain_id),
+               H2 = h2_from_model(.x),
+               ci_low = unname(quantile(b, 0.025)),
+               ci_high = unname(quantile(b, 0.975)))
+  }) %>%
+  ungroup() %>%
+  mutate(condition = factor(condition, levels = s7_conditions),
+         method = factor(method, levels = c("AUC", "Slope")))
+
+y_floor <- floor(min(h2_df_supp$ci_low) * 10) / 10
+
+total_h2_plot <- ggplot(h2_df_supp, aes(x = condition, y = H2)) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.12, linewidth = 0.4) +
+  geom_point(size = 1.8) +
+  geom_text(aes(y = ci_high, label = sprintf("%.2f", H2)), vjust = -0.8, size = 6 / .pt) +
+  facet_grid(~ method) +
+  scale_x_discrete(labels = s7_axis_labels) +
+  scale_y_continuous(limits = c(y_floor, 1.02), breaks = seq(0, 1, 0.1),
+                     expand = expansion(mult = c(0, 0))) +
+  labs(y = expression("Broad-sense heritability (" * italic(H)^2 * ")"), x = NULL) +
   theme_bw(base_size = 8) +
   theme(
-    legend.position = "bottom",
-    legend.key.size = unit(3, "mm"),
-    plot.title = element_text(size = 8, face = "bold"),  
-    axis.title = element_text(size = 8),              
-    axis.text = element_text(size = 6),                 
-    legend.text = element_text(size = 6),               
-    legend.title = element_text(size = 8),
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.title = element_text(size = 8),
+    axis.text = element_text(size = 6),
+    axis.text.x = element_text(angle = 30, hjust = 1),
     strip.text = element_text(size = 8, face = "bold")
   )
+
+# ==============================================================================
+# PANELS C-D: Spearman correlations between pathogens (bacterial part of the former Supp. Fig. S17)
+# ==============================================================================
+# Standardised AUC (C) and slope (D) differences of the 118 wild isolates, correlated between every
+# pair of pathogens. BH correction within each metric (10 pairs); non-significant cells are left blank.
+spearman_pairs <- function(df, metric) {
+  wide <- df %>% filter(condition %in% s7_conditions) %>%
+    dplyr::select(strain, condition, average) %>%
+    tidyr::pivot_wider(names_from = condition, values_from = average)
+  pairs <- t(combn(s7_conditions, 2))
+  out <- bind_rows(lapply(seq_len(nrow(pairs)), function(i) {
+    a <- pairs[i, 1]; b <- pairs[i, 2]
+    ok <- complete.cases(wide[[a]], wide[[b]])
+    ct <- suppressWarnings(cor.test(wide[[a]][ok], wide[[b]][ok], method = "spearman"))
+    tibble::tibble(Metric = metric, condition_1 = a, condition_2 = b, n = sum(ok),
+                   spearman_rho = unname(ct$estimate), p_unadj = ct$p.value)
+  }))
+  out %>% mutate(p_adj_BH = p.adjust(p_unadj, method = "BH"),
+                 signif = dplyr::case_when(p_adj_BH < 0.001 ~ "***", p_adj_BH < 0.01 ~ "**",
+                                           p_adj_BH < 0.05 ~ "*", TRUE ~ "ns"))
+}
+
+stats_s7_cor <- bind_rows(
+  spearman_pairs(total_correlation_df_auc_no_control,        "AUC"),     # Panel C
+  spearman_pairs(total_correlation_df_regression_no_control, "Slope")    # Panel D
+)
+
+cor_panel <- function(metric, legend = FALSE) {
+  d <- stats_s7_cor %>% filter(Metric == metric) %>%
+    mutate(x = factor(condition_2, levels = s7_conditions),
+           y = factor(condition_1, levels = rev(s7_conditions)),
+           label = ifelse(signif == "ns", "", sprintf("%.2f", spearman_rho)),
+           fill_rho = ifelse(signif == "ns", NA, spearman_rho))      # blank = not significant
+  ggplot(d, aes(x = x, y = y)) +
+    geom_tile(aes(fill = fill_rho), colour = "grey20", linewidth = 0.25) +
+    geom_text(aes(label = label), size = 6 / .pt) +
+    scale_fill_gradient2(low = "blue", mid = "white", high = "red", midpoint = 0, limits = c(-1, 1),
+                         na.value = "white", name = expression("Spearman's " * rho)) +
+    scale_x_discrete(labels = s7_axis_labels, drop = TRUE) +
+    scale_y_discrete(labels = s7_axis_labels, drop = TRUE) +
+    # (no coord_fixed: the tiles stretch to fill the row)
+    labs(x = NULL, y = NULL, title = paste0("Standardised ", ifelse(metric == "AUC", "AUC", "slope"), " difference")) +
+    theme_bw(base_size = 8) +
+    theme(panel.grid = element_blank(),
+          axis.text = element_text(size = 6),
+          axis.text.x = element_text(angle = 30, hjust = 1),
+          plot.title = element_text(size = 8, face = "plain", hjust = 0.5),
+          legend.title = element_text(size = 8), legend.text = element_text(size = 6),
+          legend.key.height = unit(3, "mm"), legend.key.width = unit(8, "mm"),
+          legend.position = if (legend) "bottom" else "none")
+}
+cor_auc_plot   <- cor_panel("AUC")
+cor_slope_plot <- cor_panel("Slope")
 
 # ==============================================================================
 # ASSEMBLE - Patchwork (2 full-width rows: A on top, B on bottom)
@@ -218,30 +321,34 @@ total_h2_plot <- ggplot(h2_df_supp, aes(x = condition, y = broad_sense_heritabil
 # you want them back later. The species tree panel (formerly tagged B here)
 # has moved to main_figure1.R.
 
-# New layout: A (overall_PCA) spans the full top row,
-# B (total_h2_plot) spans the full bottom row
-layout_design <- "
-  A
-  B
-"
+# Layout: A (PCA) on top, B (heritability) in the middle, C and D (correlations) side by side below
 
-supp_fig7 <- overall_PCA + total_h2_plot +
-  # varianceby_PC1p_condition +   # <- commented out
-  # varianceby_PC1p_cluster +     # <- commented out
-  plot_layout(design = layout_design) +
-  plot_annotation(
-    tag_levels = 'A', 
-    theme = theme(
-      plot.tag = element_text(size = 10, face = "plain"),
-      plot.tag.position = "topleft"
-    )
-  )
+# B and C share one rho colour legend (collected within that row only). C carries its own letter,
+# because the B-C row is wrapped as a single element below.
+cor_auc_plot   <- cor_panel("AUC",   legend = TRUE)
+cor_slope_plot <- cor_panel("Slope", legend = TRUE) +
+  labs(tag = "C") +
+  theme(plot.tag = element_text(size = 10, face = "plain"), plot.tag.position = "topleft")
+cor_row <- cor_auc_plot + cor_slope_plot + plot_layout(guides = "collect") &
+  theme(legend.position = "bottom")
+
+# Order follows the Results: the correlations between pathogens come before heritability.
+# Each row is wrapped as one element, so that (1) every row gets exactly a third of the page, including
+# its axis labels and legends, and (2) rows don't line up their y-axes with each other (B-C's long
+# pathogen names would otherwise push A's and D's axis titles and letters far to the left).
+# The wrapped rows take A, B and D; C is the tag set by hand on the second correlation panel above.
+supp_fig7 <- wrap_elements(full = overall_PCA) +
+  wrap_elements(full = cor_row) +
+  wrap_elements(full = total_h2_plot) +
+  plot_layout(ncol = 1, heights = c(1, 1, 1)) +   # each row gets a third of the page
+  plot_annotation(tag_levels = list(c("A", "B", "D"))) &
+  theme(plot.tag = element_text(size = 10, face = "plain"),
+        plot.tag.position = "topleft")
 
 # Export with settings matching Main Figure 1
-ggsave("supp_fig7.pdf", 
-       plot = supp_fig7, 
-       width = 180, 
-       height = 220*2/3, 
-       units = "mm", 
+ggsave("supp_fig7.pdf",
+       plot = supp_fig7,
+       width = 180,
+       height = 220,
+       units = "mm",
        device = cairo_pdf)
-

@@ -229,194 +229,196 @@ for (i in 2:nrow(conditions)) {
     joint_coordinates_divergence$method,
     levels = c("AUC", "regression")
   )
+  # [v3] per-condition world maps and divergence figures (old Supp. Figs. S10-S14) switched off;
+  #      the divergence figure is now supp_fig9_reordered.R (one combined figure).
   
-  # Plot with strain locations
-  map_p <- ggplot() +
-    geom_map(data = world_map, map = world_map,
-             aes(map_id = region),
-             fill = "white", color = "grey", size = 0.3) +
-    geom_point(data = joint_coordinates_divergence,
-               aes(x = longitude, y = latitude, fill = average, color = average),
-               shape = 21, size = 1., stroke = 0.4) +
-    scale_fill_gradient2(
-      low = "blue", mid = "white", high = "red",
-      midpoint = 0, limits = c(-10, 10),
-      oob = scales::squish
-    ) +
-    scale_color_gradient2(
-      low = "blue", mid = "white", high = "red",
-      midpoint = 0, limits = c(-10, 10),
-      oob = scales::squish
-    ) +
-    coord_cartesian(ylim = c(-50, 60)) +
-    facet_wrap(~method) +
-    theme_minimal() +
-    theme(
-      axis.title = element_blank(),
-      axis.text = element_blank(),
-      panel.grid = element_blank(),
-      legend.position = "bottom",
-      legend.title = element_text(size = 14),
-      legend.text = element_text(size = 12),
-      strip.text = element_text(size = 14, face = "bold"),
-      plot.title = element_text(size = 18, face = "bold"),
-      plot.subtitle = element_text(size = 14),
-      panel.border = element_rect(color = "black", fill = NA, linewidth = 0.5)
-    ) +
-    labs(title = "Geographic distributions of C. elegans wild isolates",
-         subtitle = each_condition,
-         fill = "Z-Score") +
-    guides(fill = guide_colorbar(title = "Value (z-score)"), color = "none")
+#v3#   # Plot with strain locations
+#v3#   map_p <- ggplot() +
+#v3#     geom_map(data = world_map, map = world_map,
+#v3#              aes(map_id = region),
+#v3#              fill = "white", color = "grey", size = 0.3) +
+#v3#     geom_point(data = joint_coordinates_divergence,
+#v3#                aes(x = longitude, y = latitude, fill = average, color = average),
+#v3#                shape = 21, size = 1., stroke = 0.4) +
+#v3#     scale_fill_gradient2(
+#v3#       low = "blue", mid = "white", high = "red",
+#v3#       midpoint = 0, limits = c(-10, 10),
+#v3#       oob = scales::squish
+#v3#     ) +
+#v3#     scale_color_gradient2(
+#v3#       low = "blue", mid = "white", high = "red",
+#v3#       midpoint = 0, limits = c(-10, 10),
+#v3#       oob = scales::squish
+#v3#     ) +
+#v3#     coord_cartesian(ylim = c(-50, 60)) +
+#v3#     facet_wrap(~method) +
+#v3#     theme_minimal() +
+#v3#     theme(
+#v3#       axis.title = element_blank(),
+#v3#       axis.text = element_blank(),
+#v3#       panel.grid = element_blank(),
+#v3#       legend.position = "bottom",
+#v3#       legend.title = element_text(size = 14),
+#v3#       legend.text = element_text(size = 12),
+#v3#       strip.text = element_text(size = 14, face = "bold"),
+#v3#       plot.title = element_text(size = 18, face = "bold"),
+#v3#       plot.subtitle = element_text(size = 14),
+#v3#       panel.border = element_rect(color = "black", fill = NA, linewidth = 0.5)
+#v3#     ) +
+#v3#     labs(title = "Geographic distributions of C. elegans wild isolates",
+#v3#          subtitle = each_condition,
+#v3#          fill = "Z-Score") +
+#v3#     guides(fill = guide_colorbar(title = "Value (z-score)"), color = "none")
   
-  ggsave(paste0("phenomip6_", each_condition, "_", "worldmap.pdf"), plot = map_p, units = 'mm', width = 500, height = 210)
+#v3#   ggsave(paste0("phenomip6_", each_condition, "_", "worldmap.pdf"), plot = map_p, units = 'mm', width = 500, height = 210)
   
-  #correlation of z-scores with divergence
-  long_data <- joint_coordinates_divergence %>%
-    pivot_longer(
-      cols = c(Hyper.divergent.genome..kb.,
-               Fraction.hyper.divergent,
-               Genome.wide.variants,
-               Divergent.region.variants,
-               Fraction.divergent.region.variants),
-      names_to = "divergence_metric",
-      values_to = "divergence_value"
-    )
+#v3#   #correlation of z-scores with divergence
+#v3#   long_data <- joint_coordinates_divergence %>%
+#v3#     pivot_longer(
+#v3#       cols = c(Hyper.divergent.genome..kb.,
+#v3#                Fraction.hyper.divergent,
+#v3#                Genome.wide.variants,
+#v3#                Divergent.region.variants,
+#v3#                Fraction.divergent.region.variants),
+#v3#       names_to = "divergence_metric",
+#v3#       values_to = "divergence_value"
+#v3#     )
   
-  long_data$divergence_metric <- factor(
-    long_data$divergence_metric,
-    levels = c(
-      "Genome.wide.variants",
-      "Hyper.divergent.genome..kb.",
-      "Fraction.hyper.divergent",
-      "Divergent.region.variants",
-      "Fraction.divergent.region.variants"
-    ),
-    labels = c(
-      "Genome-wide\nVariants",
-      "Hyper-divergent\nGenome (kb)",
-      "Fraction\nHyper-divergent",
-      "Divergent Region\nVariants",
-      "Fraction Divergent\nRegion Variants"
-    )
-  )
+#v3#   long_data$divergence_metric <- factor(
+#v3#     long_data$divergence_metric,
+#v3#     levels = c(
+#v3#       "Genome.wide.variants",
+#v3#       "Hyper.divergent.genome..kb.",
+#v3#       "Fraction.hyper.divergent",
+#v3#       "Divergent.region.variants",
+#v3#       "Fraction.divergent.region.variants"
+#v3#     ),
+#v3#     labels = c(
+#v3#       "Genome-wide\nVariants",
+#v3#       "Hyper-divergent\nGenome (kb)",
+#v3#       "Fraction\nHyper-divergent",
+#v3#       "Divergent Region\nVariants",
+#v3#       "Fraction Divergent\nRegion Variants"
+#v3#     )
+#v3#   )
   
-  long_data$method <- factor(
-    long_data$method,
-    levels = c("AUC", "regression")
-  )
+#v3#   long_data$method <- factor(
+#v3#     long_data$method,
+#v3#     levels = c("AUC", "regression")
+#v3#   )
   
-  r2_labels <- long_data %>%
-    group_by(method, divergence_metric) %>%
-    summarise(
-      model = list(lm(average ~ divergence_value, data = cur_data())),
-      .groups = "drop"
-    ) %>%
-    mutate(r2 = map_dbl(model, ~summary(.x)$r.squared)) %>%
-    mutate(label = paste0("R² = ", round(r2, 2)))
+#v3#   r2_labels <- long_data %>%
+#v3#     group_by(method, divergence_metric) %>%
+#v3#     summarise(
+#v3#       model = list(lm(average ~ divergence_value, data = cur_data())),
+#v3#       .groups = "drop"
+#v3#     ) %>%
+#v3#     mutate(r2 = map_dbl(model, ~summary(.x)$r.squared)) %>%
+#v3#     mutate(label = paste0("R² = ", round(r2, 2)))
   
-  # ----------------------------------------------------------------------------
-  # Supplementary tables for this condition (tagged with this figure's number)
-  # ----------------------------------------------------------------------------
-  div_data <- long_data %>%
-    dplyr::filter(!is.na(divergence_value), !is.na(average))
+#v3#   # ----------------------------------------------------------------------------
+#v3#   # Supplementary tables for this condition (tagged with this figure's number)
+#v3#   # ----------------------------------------------------------------------------
+#v3#   div_data <- long_data %>%
+#v3#     dplyr::filter(!is.na(divergence_value), !is.na(average))
   
-  # Stats table: one row per facet (method x divergence metric)
-  div_stats <- div_data %>%
-    dplyr::group_by(method, divergence_metric) %>%
-    dplyr::summarize(
-      n            = dplyr::n(),
-      r2           = summary(lm(average ~ divergence_value))$r.squared,  # = plot label
-      pearson_r    = cor(divergence_value, average),
-      pearson_p    = cor.test(divergence_value, average)$p.value,
-      spearman_rho = cor(divergence_value, average, method = "spearman"),
-      spearman_p   = suppressWarnings(
-        cor.test(divergence_value, average, method = "spearman")$p.value),
-      .groups = "drop"
-    ) %>%
-    dplyr::mutate(supp_fig = fig_num, condition = each_condition, .before = 1)
+#v3#   # Stats table: one row per facet (method x divergence metric)
+#v3#   div_stats <- div_data %>%
+#v3#     dplyr::group_by(method, divergence_metric) %>%
+#v3#     dplyr::summarize(
+#v3#       n            = dplyr::n(),
+#v3#       r2           = summary(lm(average ~ divergence_value))$r.squared,  # = plot label
+#v3#       pearson_r    = cor(divergence_value, average),
+#v3#       pearson_p    = cor.test(divergence_value, average)$p.value,
+#v3#       spearman_rho = cor(divergence_value, average, method = "spearman"),
+#v3#       spearman_p   = suppressWarnings(
+#v3#         cor.test(divergence_value, average, method = "spearman")$p.value),
+#v3#       .groups = "drop"
+#v3#     ) %>%
+#v3#     dplyr::mutate(supp_fig = fig_num, condition = each_condition, .before = 1)
   
-  # Normality of the regression residuals, per facet
-  div_norm <- div_data %>%
-    dplyr::group_by(method, divergence_metric) %>%
-    dplyr::summarize(
-      n         = dplyr::n(),
-      shapiro_W = unname(safe_shapiro(resid(lm(average ~ divergence_value)))["W"]),
-      shapiro_p = unname(safe_shapiro(resid(lm(average ~ divergence_value)))["p"]),
-      .groups = "drop"
-    ) %>%
-    dplyr::mutate(supp_fig = fig_num, condition = each_condition, .before = 1)
+#v3#   # Normality of the regression residuals, per facet
+#v3#   div_norm <- div_data %>%
+#v3#     dplyr::group_by(method, divergence_metric) %>%
+#v3#     dplyr::summarize(
+#v3#       n         = dplyr::n(),
+#v3#       shapiro_W = unname(safe_shapiro(resid(lm(average ~ divergence_value)))["W"]),
+#v3#       shapiro_p = unname(safe_shapiro(resid(lm(average ~ divergence_value)))["p"]),
+#v3#       .groups = "drop"
+#v3#     ) %>%
+#v3#     dplyr::mutate(supp_fig = fig_num, condition = each_condition, .before = 1)
   
-  # Plotted data for the data workbook
-  div_plot_data <- div_data %>%
-    dplyr::select(strain, pool, location, method, average,
-                  divergence_metric, divergence_value) %>%
-    dplyr::mutate(supp_fig = fig_num, condition = each_condition, .before = 1)
+#v3#   # Plotted data for the data workbook
+#v3#   div_plot_data <- div_data %>%
+#v3#     dplyr::select(strain, pool, location, method, average,
+#v3#                   divergence_metric, divergence_value) %>%
+#v3#     dplyr::mutate(supp_fig = fig_num, condition = each_condition, .before = 1)
   
-  div_stats_total <- rbind(div_stats_total, div_stats)
-  div_norm_total  <- rbind(div_norm_total,  div_norm)
-  div_data_total  <- rbind(div_data_total,  div_plot_data)
+#v3#   div_stats_total <- rbind(div_stats_total, div_stats)
+#v3#   div_norm_total  <- rbind(div_norm_total,  div_norm)
+#v3#   div_data_total  <- rbind(div_data_total,  div_plot_data)
   
-  divergence_correlation_p <- ggplot(long_data, aes(x = divergence_value, y = average, color = pool)) +
-    geom_point(alpha = 0.8, size = 1.5) +
-    geom_smooth(method = "lm", se = FALSE, color = "red", linewidth = 0.5) +
-    facet_grid(method ~ divergence_metric, scales = "free_x") +
-    scale_color_manual(values = c("pool1" = "purple", "pool2" = "green", "pool3" = "orange", "control" = "pink")) +
-    geom_text(
-      data = r2_labels,
-      aes(x = -Inf, y = Inf, label = label),
-      hjust = -0.1, vjust = 1.5,
-      inherit.aes = FALSE,
-      size = 8 / .pt,
-      color = "black"
-    ) +
-    labs(
-      title = "Correlation of Divergence Metrics with Average Z-score",
-      subtitle = each_condition,
-      x = "Divergence Metric Value",
-      y = "Value (z-score)",
-      color = "Pool"
-    ) +
-    theme_bw(base_size = 8) +
-    theme(
-      legend.position = "bottom",
-      axis.title = element_text(size = 8),
-      axis.text.x = element_text(size = 6, angle = 45, hjust = 1),
-      axis.text.y = element_text(size = 6),
-      strip.text = element_text(size = 8, face = "bold"),
-      plot.title = element_text(size = 8, face = "bold"),
-      plot.subtitle = element_text(size = 8),
-      legend.title = element_text(size = 8),
-      legend.text = element_text(size = 6),
-      panel.grid.minor = element_blank()
-    )
+#v3#   divergence_correlation_p <- ggplot(long_data, aes(x = divergence_value, y = average, color = pool)) +
+#v3#     geom_point(alpha = 0.8, size = 1.5) +
+#v3#     geom_smooth(method = "lm", se = FALSE, color = "red", linewidth = 0.5) +
+#v3#     facet_grid(method ~ divergence_metric, scales = "free_x") +
+#v3#     scale_color_manual(values = c("pool1" = "purple", "pool2" = "green", "pool3" = "orange", "control" = "pink")) +
+#v3#     geom_text(
+#v3#       data = r2_labels,
+#v3#       aes(x = -Inf, y = Inf, label = label),
+#v3#       hjust = -0.1, vjust = 1.5,
+#v3#       inherit.aes = FALSE,
+#v3#       size = 8 / .pt,
+#v3#       color = "black"
+#v3#     ) +
+#v3#     labs(
+#v3#       title = "Correlation of Divergence Metrics with Average Z-score",
+#v3#       subtitle = each_condition,
+#v3#       x = "Divergence Metric Value",
+#v3#       y = "Value (z-score)",
+#v3#       color = "Pool"
+#v3#     ) +
+#v3#     theme_bw(base_size = 8) +
+#v3#     theme(
+#v3#       legend.position = "bottom",
+#v3#       axis.title = element_text(size = 8),
+#v3#       axis.text.x = element_text(size = 6, angle = 45, hjust = 1),
+#v3#       axis.text.y = element_text(size = 6),
+#v3#       strip.text = element_text(size = 8, face = "bold"),
+#v3#       plot.title = element_text(size = 8, face = "bold"),
+#v3#       plot.subtitle = element_text(size = 8),
+#v3#       legend.title = element_text(size = 8),
+#v3#       legend.text = element_text(size = 6),
+#v3#       panel.grid.minor = element_blank()
+#v3#     )
   
-  # Updated saving line using the figure number counter
-  ggsave(paste0("supp_fig", fig_num, ".pdf"), plot = divergence_correlation_p, units = 'mm',
-         width = 180, height = 220/2)
+#v3#   # Updated saving line using the figure number counter
+#v3#   ggsave(paste0("supp_fig", fig_num, ".pdf"), plot = divergence_correlation_p, units = 'mm',
+#v3#          width = 180, height = 220/2)
   
-  # Increment the counter for the next condition (keep this AFTER the tables above)
-  fig_num <- fig_num + 1
+#v3#   # Increment the counter for the next condition (keep this AFTER the tables above)
+#v3#   fig_num <- fig_num + 1
 }
 
-# ==============================================================================
-# One data frame per divergence figure: stats_suppNN, normality_suppNN, data_suppNN
-# ==============================================================================
-# Line breaks in the facet labels look messy in Excel, so replace them with spaces
-div_stats_total$divergence_metric <- gsub("\n", " ", div_stats_total$divergence_metric)
-div_norm_total$divergence_metric  <- gsub("\n", " ", div_norm_total$divergence_metric)
-div_data_total$divergence_metric  <- gsub("\n", " ", div_data_total$divergence_metric)
+#v3# # ==============================================================================
+#v3# # One data frame per divergence figure: stats_suppNN, normality_suppNN, data_suppNN
+#v3# # ==============================================================================
+#v3# # Line breaks in the facet labels look messy in Excel, so replace them with spaces
+#v3# div_stats_total$divergence_metric <- gsub("\n", " ", div_stats_total$divergence_metric)
+#v3# div_norm_total$divergence_metric  <- gsub("\n", " ", div_norm_total$divergence_metric)
+#v3# div_data_total$divergence_metric  <- gsub("\n", " ", div_data_total$divergence_metric)
 
-for (f in unique(div_stats_total$supp_fig)) {
-  assign(paste0("stats_supp", f),     dplyr::filter(div_stats_total, supp_fig == f))
-  assign(paste0("normality_supp", f), dplyr::filter(div_norm_total,  supp_fig == f))
-  assign(paste0("data_supp", f),      dplyr::filter(div_data_total,  supp_fig == f))
-}
+#v3# for (f in unique(div_stats_total$supp_fig)) {
+#v3#   assign(paste0("stats_supp", f),     dplyr::filter(div_stats_total, supp_fig == f))
+#v3#   assign(paste0("normality_supp", f), dplyr::filter(div_norm_total,  supp_fig == f))
+#v3#   assign(paste0("data_supp", f),      dplyr::filter(div_data_total,  supp_fig == f))
+#v3# }
 
-# Which condition went into which figure
-print(dplyr::distinct(div_stats_total, supp_fig, condition))
+#v3# # Which condition went into which figure
+#v3# print(dplyr::distinct(div_stats_total, supp_fig, condition))
 
-# Kruskal-Wallis results for every condition (Supp Fig 9)
-kw_total
+#v3# # Kruskal-Wallis results for every condition (Supp Fig 9)
+#v3# kw_total
 
 #The Kruskal-Wallis test indicated a significant difference in average z-scores among locations (p = 0.04).
 #However, no individual pairwise comparisons reached statistical significance after adjustment for multiple testing,
@@ -427,123 +429,123 @@ total_location_df <- na.omit(total_location_df)
 total_location_df <- total_location_df %>%
   filter(! condition == "MO")
 
-dunn_df_sig_total
+#v3# dunn_df_sig_total
 
-# 1. Prepare the significance data
-sig_comparisons_regression <- dunn_df_sig_total %>%
-  filter(pathogen == "PV", method == "regression") %>%
-  separate(comparison, into = c("group1", "group2"), sep = " - ") %>%
-  mutate(
-    p.adj = p_adjusted,
-    p.adj.signif = case_when(
-      p.adj < 0.001 ~ "***",
-      p.adj < 0.01 ~ "**",
-      p.adj < 0.05 ~ "*",
-      TRUE ~ "ns"
-    ),
-    condition = "PV",
-    method = "regression"
-  )
+#v3# # 1. Prepare the significance data
+#v3# sig_comparisons_regression <- dunn_df_sig_total %>%
+#v3#   filter(pathogen == "PV", method == "regression") %>%
+#v3#   separate(comparison, into = c("group1", "group2"), sep = " - ") %>%
+#v3#   mutate(
+#v3#     p.adj = p_adjusted,
+#v3#     p.adj.signif = case_when(
+#v3#       p.adj < 0.001 ~ "***",
+#v3#       p.adj < 0.01 ~ "**",
+#v3#       p.adj < 0.05 ~ "*",
+#v3#       TRUE ~ "ns"
+#v3#     ),
+#v3#     condition = "PV",
+#v3#     method = "regression"
+#v3#   )
 
-sig_comparisons <- sig_comparisons_regression
+#v3# sig_comparisons <- sig_comparisons_regression
 
-# 2. Calculate optimal y-positions
-y_max <- max(total_location_df$average, na.rm = TRUE)
-step_size <- 0.1 * y_max
-sig_comparisons <- sig_comparisons %>%
-  arrange(method, desc(p.adj)) %>%
-  group_by(method) %>%  # separate brackets per facet row
-  mutate(y.position = y_max * 1.1 + (row_number() * step_size)) %>%
-  ungroup()
+#v3# # 2. Calculate optimal y-positions
+#v3# y_max <- max(total_location_df$average, na.rm = TRUE)
+#v3# step_size <- 0.1 * y_max
+#v3# sig_comparisons <- sig_comparisons %>%
+#v3#   arrange(method, desc(p.adj)) %>%
+#v3#   group_by(method) %>%  # separate brackets per facet row
+#v3#   mutate(y.position = y_max * 1.1 + (row_number() * step_size)) %>%
+#v3#   ungroup()
 
-labelled_points <- total_location_df %>%
-  filter(average > 25 | average < -25)  # Adjust threshold as needed
+#v3# labelled_points <- total_location_df %>%
+#v3#   filter(average > 25 | average < -25)  # Adjust threshold as needed
 
-total_location_df$condition <- factor(
-  total_location_df$condition,
-  levels = c("M114", "M117", "M395", "PA", "PV")
-)
+#v3# total_location_df$condition <- factor(
+#v3#   total_location_df$condition,
+#v3#   levels = c("M114", "M117", "M395", "PA", "PV")
+#v3# )
 
-total_location_df$method <- factor(
-  total_location_df$method,
-  levels = c("AUC", "regression")
-)
+#v3# total_location_df$method <- factor(
+#v3#   total_location_df$method,
+#v3#   levels = c("AUC", "regression")
+#v3# )
 
-sig_comparisons$method <- factor(
-  sig_comparisons$method,
-  levels = c("AUC", "regression")
-)
+#v3# sig_comparisons$method <- factor(
+#v3#   sig_comparisons$method,
+#v3#   levels = c("AUC", "regression")
+#v3# )
 
-# Only draw brackets if at least one comparison is significant;
-# geom_bracket() errors on an empty data frame, and ggplot ignores NULL layers
-bracket_layer <- if (nrow(sig_comparisons) > 0) {
-  geom_bracket(
-    data = sig_comparisons,
-    aes(xmin = group1, xmax = group2, label = p.adj.signif, y.position = y.position),
-    tip.length = 0.02,
-    vjust = -0.2,
-    inherit.aes = FALSE
-  )
-} else {
-  NULL
-}
+#v3# # Only draw brackets if at least one comparison is significant;
+#v3# # geom_bracket() errors on an empty data frame, and ggplot ignores NULL layers
+#v3# bracket_layer <- if (nrow(sig_comparisons) > 0) {
+#v3#   geom_bracket(
+#v3#     data = sig_comparisons,
+#v3#     aes(xmin = group1, xmax = group2, label = p.adj.signif, y.position = y.position),
+#v3#     tip.length = 0.02,
+#v3#     vjust = -0.2,
+#v3#     inherit.aes = FALSE
+#v3#   )
+#v3# } else {
+#v3#   NULL
+#v3# }
 
-# 3. Create the plot
-location_p <- ggplot(total_location_df, aes(x = location, y = average)) +
-  geom_boxplot(
-    alpha = 0.7, width = 0.6, outlier.shape = NA, color = "black"
-  ) +
-  geom_jitter(
-    aes(color = pool),
-    width = 0.15, height = 0,
-    alpha = 0.5, size = 1.5
-  ) +
-  geom_text_repel(
-    data = labelled_points,
-    aes(label = strain),
-    size = 3,
-    max.overlaps = 20
-  ) +
-  # Significance brackets (NULL when nothing is significant)
-  bracket_layer +
-  facet_grid(method ~ condition) +
-  scale_color_manual(values = c(
-    "pool1" = "purple",
-    "pool2" = "green",
-    "pool3" = "brown",
-    "control" = "pink",
-    "did_not_freeze" = "grey60"
-  )) +
-  labs(x = "Location", y = "Value (Z-score)", color = "Pool",
-       title = "Geographic Variation in wild isolates phenotypes",
-       subtitle = "Statistical comparison across wild isolate locations using Kruskal-Wallis and Dunn's post-hoc tests") +
-  theme(
-    axis.text.x = element_text(angle = 45, hjust = 1),
-    legend.position = "bottom"
-  ) +
-  coord_cartesian(clip = "off")
+#v3# # 3. Create the plot
+#v3# location_p <- ggplot(total_location_df, aes(x = location, y = average)) +
+#v3#   geom_boxplot(
+#v3#     alpha = 0.7, width = 0.6, outlier.shape = NA, color = "black"
+#v3#   ) +
+#v3#   geom_jitter(
+#v3#     aes(color = pool),
+#v3#     width = 0.15, height = 0,
+#v3#     alpha = 0.5, size = 1.5
+#v3#   ) +
+#v3#   geom_text_repel(
+#v3#     data = labelled_points,
+#v3#     aes(label = strain),
+#v3#     size = 3,
+#v3#     max.overlaps = 20
+#v3#   ) +
+#v3#   # Significance brackets (NULL when nothing is significant)
+#v3#   bracket_layer +
+#v3#   facet_grid(method ~ condition) +
+#v3#   scale_color_manual(values = c(
+#v3#     "pool1" = "purple",
+#v3#     "pool2" = "green",
+#v3#     "pool3" = "brown",
+#v3#     "control" = "pink",
+#v3#     "did_not_freeze" = "grey60"
+#v3#   )) +
+#v3#   labs(x = "Location", y = "Value (Z-score)", color = "Pool",
+#v3#        title = "Geographic Variation in wild isolates phenotypes",
+#v3#        subtitle = "Statistical comparison across wild isolate locations using Kruskal-Wallis and Dunn's post-hoc tests") +
+#v3#   theme(
+#v3#     axis.text.x = element_text(angle = 45, hjust = 1),
+#v3#     legend.position = "bottom"
+#v3#   ) +
+#v3#   coord_cartesian(clip = "off")
 
-ggsave("location_comparison.pdf", plot = location_p, units = 'mm', width = 297, height = 210)
+#v3# ggsave("location_comparison.pdf", plot = location_p, units = 'mm', width = 297, height = 210)
 
 #kruskal-wallis is like ANOVA but use rank sum, compares rank sums between every pair of groups
 #because >3 groups, non normal data, unequal sample sizes
 #dunn test to see which differ
 
-#one world map
-world_map <- map_data("world")
+#v3# #one world map
+#v3# world_map <- map_data("world")
 
-map <- ggplot() +
-  geom_polygon(data = world_map,
-               aes(x = long, y = lat, group = group),
-               fill = "white",
-               color = "grey70",
-               linewidth = 0.2) +
-  geom_point(data = joint_coordinates_divergence,
-             aes(x = longitude, y = latitude, color = pool),
-             size = 1.5,
-             alpha = 0.8) +
-  coord_cartesian(ylim = c(-50, 60)) +
-  theme_void() +
-  theme(legend.position = "bottom")
+#v3# map <- ggplot() +
+#v3#   geom_polygon(data = world_map,
+#v3#                aes(x = long, y = lat, group = group),
+#v3#                fill = "white",
+#v3#                color = "grey70",
+#v3#                linewidth = 0.2) +
+#v3#   geom_point(data = joint_coordinates_divergence,
+#v3#              aes(x = longitude, y = latitude, color = pool),
+#v3#              size = 1.5,
+#v3#              alpha = 0.8) +
+#v3#   coord_cartesian(ylim = c(-50, 60)) +
+#v3#   theme_void() +
+#v3#   theme(legend.position = "bottom")
 
-ggsave("world_map.pdf", plot = map, units = 'mm', width = 297, height = 130)
+#v3# ggsave("world_map.pdf", plot = map, units = 'mm', width = 297, height = 130)

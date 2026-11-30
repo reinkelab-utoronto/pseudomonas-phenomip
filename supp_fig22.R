@@ -1,3 +1,4 @@
+# Supp. Fig. S22 (previously s22). Object names (e.g. for supp_data.R) are unchanged for now.
 library(tidyverse)
 library(patchwork)
 library(DescTools)
@@ -18,6 +19,7 @@ my_plot_theme <- theme_bw(base_size = 8) +
     plot.margin     = margin(5, 5, 5, 5)
   )
 
+Y_LABEL <- "Body area"   # <-- EDIT: add units (e.g. "Body area (pixels)")
 
 # ==============================================================================
 # 1. Helpers
@@ -57,6 +59,9 @@ strain_labels <- function(x) {
   parse(text = lab)
 }
 
+# Number of strains significantly different from N2 (adjusted p < 0.05)
+n_significant <- function(d) sum(dunnett_vs_N2(d)$p_adj < 0.05)
+
 # Highest point or SD bar in one dataset
 panel_top <- function(d) {
   summ <- d %>%
@@ -68,11 +73,12 @@ panel_top <- function(d) {
 # One panel: replicate points, mean +/- SD, Dunnett brackets vs N2
 # top = where the brackets start; pass the same value to every panel
 # to give them a shared y-axis
-#   y_breaks = tick positions on the y-axis (default: chosen automatically)
-fish_panel <- function(d, y_label, title = NULL, top = panel_top(d), n_brackets = NULL,
-                       y_breaks = waiver()) {
+fish_panel <- function(d, title, top = panel_top(d), n_brackets = NULL) {
   sig <- dunnett_vs_N2(d)
-  print(sig)   # p-values in the console for the figure legend
+  print(sig)   # all p-values in the console for the figure legend
+  
+  # Only draw brackets for significant comparisons
+  sig <- sig %>% filter(p_adj < 0.05)
   
   summ <- d %>%
     group_by(strain) %>%
@@ -107,12 +113,11 @@ fish_panel <- function(d, y_label, title = NULL, top = panel_top(d), n_brackets 
                  linewidth = 0.3) +
     geom_text(data = sig, inherit.aes = FALSE,
               aes(x = (1 + as.numeric(strain)) / 2, y = y, label = label),
-              vjust = ifelse(sig$label == "ns", -0.4, 0.2), size = 2.3) +
+              vjust = 0.2, size = 2.3) +
     scale_x_discrete(labels = strain_labels) +
     scale_y_continuous(limits = c(0, top + step * (n_brackets + 1.5)),
-                       breaks = y_breaks,
                        expand = expansion(mult = c(0, 0))) +
-    labs(title = title, x = NULL, y = y_label) +
+    labs(title = title, x = NULL, y = Y_LABEL) +
     my_plot_theme +
     theme(panel.grid.minor = element_blank(),
           panel.grid.major.x = element_blank(),
@@ -122,19 +127,24 @@ fish_panel <- function(d, y_label, title = NULL, top = panel_top(d), n_brackets 
 # ==============================================================================
 # 2. Load Data and Build Panels
 # ==============================================================================
-embryo <- read_fish("JU2610_wild_isolates_canddiategenetest_avg_embryo.csv")   # <-- EDIT path if needed
-gravid <- read_fish("JU2610_wild_isolates_canddiategenetest_gravid.csv")       # <-- EDIT path if needed
+PA14   <- read_fish("PA14_FISH_body.csv")   # <-- EDIT path if needed
+MYb114 <- read_fish("M114_FISH_body.csv")   # <-- EDIT path if needed
+MYb395 <- read_fish("M395_FISH_body.csv")   # <-- EDIT path if needed
 
-# Axis titles as in Figure 5; each panel keeps its own y-axis scale
-s22a <- fish_panel(embryo, "Average normalised embryo")
-# % gravid: ticks stop at 100 so the space for the brackets doesn't read as >100%
-s22b <- fish_panel(gravid, "% gravid", y_breaks = seq(0, 100, 25))
+# One shared y-axis for all three panels, so body size can be compared directly across pathogens.
+# Room is left for the largest number of significant brackets in any panel.
+shared_top   <- max(panel_top(PA14), panel_top(MYb114), panel_top(MYb395))
+max_brackets <- max(n_significant(PA14), n_significant(MYb114), n_significant(MYb395))
+
+s22a <- fish_panel(PA14,   "PA14", top = shared_top, n_brackets = max_brackets)
+s22b <- fish_panel(MYb114, "MYb114", top = shared_top, n_brackets = max_brackets)
+s22c <- fish_panel(MYb395, "MYb395", top = shared_top, n_brackets = max_brackets)
 
 # ==============================================================================
 # 3. Patchwork Assembly
 # ==============================================================================
-supp_fig22 <- s22a + s22b +
-  plot_layout(ncol = 2) +
+supp_fig22 <- s22a + s22b + s22c +
+  plot_layout(ncol = 3) +
   plot_annotation(
     tag_levels = 'A',
     theme = theme(plot.tag = element_text(size = 10, face = "plain"))
@@ -151,9 +161,12 @@ ggsave("supp_fig22.pdf",
        device = cairo_pdf)
 
 # ==============================================================================
-# 4. Stats tables + supplementary data
+# 4. Stats tables + raw data for supplementary data
 # ==============================================================================
-panels_s22 <- list(Embryo = embryo, Gravid = gravid)
+# Panel labels as in Figure 6's fig6_raw ("A: PA14", ...)
+panels_s22 <- list("A: PA14"   = PA14,
+                   "B: MYb114" = MYb114,
+                   "C: MYb395" = MYb395)
 
 # Shapiro-Wilk that returns NA instead of erroring (n < 3, or all values identical)
 safe_shapiro <- function(x) {
@@ -183,7 +196,7 @@ fish_stats <- function(d, panel) {
   
   desc %>%
     left_join(dun_df, by = "strain") %>%   # N2 row gets NA comparison columns
-    mutate(measure = panel, .before = 1)
+    mutate(panel = panel, .before = 1)
 }
 
 # Normality: Shapiro-Wilk per strain + on the pooled ANOVA residuals
@@ -200,13 +213,13 @@ fish_normality <- function(d, panel) {
   pooled <- tibble(strain = "All strains (ANOVA residuals)", n = nrow(d),
                    shapiro_W = unname(res["W"]), shapiro_p = unname(res["p"]))
   
-  bind_rows(per_strain, pooled) %>% mutate(measure = panel, .before = 1)
+  bind_rows(per_strain, pooled) %>% mutate(panel = panel, .before = 1)
 }
 
 # Levene's test (median-centred) for equal variances across strains
 fish_levene <- function(d, panel) {
   lev <- DescTools::LeveneTest(value ~ strain, data = d)
-  tibble(measure  = panel,
+  tibble(panel    = panel,
          F_value  = lev[1, "F value"],
          df1      = lev[1, "Df"],
          df2      = lev[2, "Df"],
@@ -217,16 +230,18 @@ stats_s22     <- bind_rows(imap(panels_s22, fish_stats))
 normality_s22 <- bind_rows(imap(panels_s22, fish_normality))
 levene_s22    <- bind_rows(imap(panels_s22, fish_levene))
 
-stats_s22
-normality_s22
-levene_s22
-
-# Supplementary data: every replicate value plotted (same layout as fig5de$raw)
-panels_s22_raw <- list("A: Average normalised embryo" = embryo,
-                       "B: % gravid"                  = gravid)
-
-data_s22 <- bind_rows(imap(panels_s22_raw, ~ .x %>%
+# Raw data: every replicate value plotted (same layout as fig6_raw)
+data_s22 <- bind_rows(imap(panels_s22, ~ .x %>%
                              arrange(strain) %>%
                              mutate(strain = as.character(strain), panel = .y, .before = 1)))
 
 data_s22
+stats_s22
+normality_s22
+levene_s22
+
+# ==============================================================================
+# Tables for the supplementary workbooks
+# ==============================================================================
+#   Data:  data_s22
+#   Stats: stats_s22, normality_s22, levene_s22

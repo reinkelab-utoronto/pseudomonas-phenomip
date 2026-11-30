@@ -1,3 +1,11 @@
+# ==============================================================================
+# Figure 4 (based on Aaron's mock-up), with three layout changes and Supp. Fig. S26C-D moved in:
+#   1. QTL regions (G', q < 0.01) shaded in A-D and marked on the panel E genotype tracks
+#   2. Pathogen and dose in the panel titles
+#   3. Delta(SNP-index) stacked under G' (one column per strain)
+#   4. Panel E: PA14 phenotypes plus the MYb114 specificity test (former Supp. Fig. S26C-D)
+#      as extra columns; JU2610 is the MYb114-sensitive positive control (MYb114 only)
+# ==============================================================================
 library(tidyverse)
 library(QTLseqr)
 library(patchwork)
@@ -26,11 +34,12 @@ my_plot_theme <- theme_bw(base_size = 8) +
 ju2522_data <- read.csv("JU2522_G8_uni_vs_half_results.csv")
 wn2050_data <- read.csv("WN2050_G8_uni_vs_half_results.csv")
 
-JU2522_embryo <- read.csv("JU2522_RILs_PA14_avg_embryos.csv", check.names = FALSE)
-JU2522_gravid <- read.csv("JU2522_RILs_PA14_gravid.csv",      check.names = FALSE)
-# NOTE: the uploaded copy of this file is named "JU2522_RILs_joint_filtered.tsv"
-# (underscore); change this line if that's the name on disk.
-geno_raw      <- readr::read_tsv("JU2522_RILs_joint.filtered.tsv", show_col_types = FALSE)
+# fileEncoding = "UTF-8-BOM": these CSVs start with a byte-order mark (harmless on a Mac, needed on Linux)
+JU2522_embryo      <- read.csv("JU2522_RILs_PA14_avg_embryos.csv",     check.names = FALSE, fileEncoding = "UTF-8-BOM")
+JU2522_gravid      <- read.csv("JU2522_RILs_PA14_gravid.csv",          check.names = FALSE, fileEncoding = "UTF-8-BOM")
+JU2522_embryo_M114 <- read.csv("JU2522_RILs_specificity_embryos.csv",  check.names = FALSE, fileEncoding = "UTF-8-BOM")
+JU2522_gravid_M114 <- read.csv("JU2522_RILs_specificity_gravid.csv",   check.names = FALSE, fileEncoding = "UTF-8-BOM")
+geno_raw           <- readr::read_tsv("JU2522_RILs_joint.filtered.tsv", show_col_types = FALSE)
 
 # ---- Settings for panel E ----
 PARENT <- "JU2522"   # --B strain in vk hmm (gt = 2)
@@ -43,39 +52,99 @@ KEEP_SAMPLES <- c("JYIS8", "JU2522", "JU2522_RIL_J21", "JU2522_RIL_J24")
 # Phenotype files call the donor "N2" (same strain as JYIS8 in sequencing)
 PHENO_ALIASES <- c(N2 = DONOR)
 
+# Positive control in the MYb114 test only (no genotype; empty in the PA14 and genotype columns)
+EXTRA_LINES <- c("JU2610")
+
 # Chromosomes shown (in this order) in the genotype panel
 GENO_CHROM <- c("III", "X")
 
-# Panel labels used in the supplementary tables (same style as Figure 3E / 5D-E)
-panel_labels_4e <- c(Embryo = "E: Average normalised embryo",
-                     Gravid = "E: % gravid")
+# ---- MOCK-UP CHANGE 2: pathogen / dose shown in the titles ----
+# Edit these three lines if the wording should differ. The RIL assay dose is
+# not recorded in the phenotype files, so panel E names the pathogen only.
+TITLE_JU2522 <- bquote("JU2522, " * italic("P. aeruginosa") * " PA14 (50%)")
+TITLE_WN2050 <- bquote("WN2050, " * italic("P. aeruginosa") * " PA14 (50%)")
+TITLE_RILS   <- "JU2522 RILs"   # above panel E; panel F (MYb114 test) has its own title
+TITLE_PA14   <- bquote(italic("P. aeruginosa") * " PA14")
+TITLE_M114   <- bquote(italic("P. poae") * " MYb114")
+
+# ---- MOCK-UP CHANGE 1: QTL regions ----
+QTL_Q          <- 0.01                              # same q as the threshold line
+QTL_LABEL      <- "QTL region (G', q < 0.01)"       # legend text
+QTL_SHADE      <- "grey78"                          # shading in panels A-D
+QTL_MIN_LENGTH <- 1e6   # regions shorter than this (bp) are not drawn on the
+                        # panel E tracks (they are still shaded in A-B)
+
+# Measures in panel E (left to right) and their labels in the supplementary tables
+MEASURES_4E <- c("PA14_Embryo", "PA14_Gravid", "M114_Embryo", "M114_Gravid")
+panel_labels_4e <- c(PA14_Embryo = "E: Average normalised embryo, P. aeruginosa PA14",
+                     PA14_Gravid = "E: % gravid, P. aeruginosa PA14",
+                     M114_Embryo = "E: Average normalised embryo, P. poae MYb114",
+                     M114_Gravid = "E: % gravid, P. poae MYb114")
+
+# Figure size and the share of the height given to panels A-D vs panel E
+FIG4_HEIGHT_MM   <- 190
+FIG4_HEIGHT_ABCD <- 2
+FIG4_HEIGHT_E    <- 1.4   # 1.4 / (2 + 1.4) = 41% of the page, as in Figure 5
 
 # ==============================================================================
 # 2. Build the Plots
 # ==============================================================================
 
 # --- Panels A-D: QTL plots ---
-# JU2522 (G8 half vs uni)
-p4a <- plotQTLStats(SNPset = ju2522_data, var = "Gprime", plotThreshold = TRUE, q = 0.01) +
-  my_plot_theme +
-  ggtitle("JU2522") +
-  theme(plot.title = element_text(size = 8, face = "plain", hjust = 0))
 
-p4b <- plotQTLStats(SNPset = ju2522_data, var = "deltaSNP", plotIntervals = TRUE) +
-  my_plot_theme +
-  ggtitle("JU2522") +
-  theme(plot.title = element_text(size = 8, face = "plain", hjust = 0))
+# MOCK-UP CHANGE 1: significant regions straight from QTLseqr (same call as
+# the QTL table export in section 4). Returns an empty table if nothing passes.
+qtl_regions <- function(SNPset, q = QTL_Q) {
+  if (!any(SNPset$qvalue < q, na.rm = TRUE)) {
+    return(tibble(CHROM = character(), start = numeric(), end = numeric(),
+                  posMaxGprime = numeric(), length = numeric()))
+  }
+  suppressWarnings(getQTLTable(SNPset = SNPset, method = "Gprime",
+                               alpha = q, export = FALSE)) %>%
+    ungroup() %>%
+    transmute(CHROM = as.character(CHROM), start, end, posMaxGprime, length)
+}
+ju2522_regions <- qtl_regions(ju2522_data)
+wn2050_regions <- qtl_regions(wn2050_data)
 
-# WN2050 (G8 half vs uni)
-p4c <- plotQTLStats(SNPset = wn2050_data, var = "Gprime", plotThreshold = TRUE, q = 0.01) +
-  my_plot_theme +
-  ggtitle("WN2050") +
-  theme(plot.title = element_text(size = 8, face = "plain", hjust = 0))
+# MOCK-UP CHANGE 1: put a shaded band behind the QTLseqr line for each region
+add_qtl_shading <- function(p, regions) {
+  if (nrow(regions) == 0) return(p)
+  band <- geom_rect(data = regions,
+                    aes(xmin = start, xmax = end, ymin = -Inf, ymax = Inf,
+                        fill = QTL_LABEL),
+                    inherit.aes = FALSE, alpha = 0.55)
+  p$layers <- c(list(band), p$layers)          # band goes underneath the lines
+  p + scale_fill_manual(values = setNames(QTL_SHADE, QTL_LABEL), name = NULL)
+}
 
-p4d <- plotQTLStats(SNPset = wn2050_data, var = "deltaSNP", plotIntervals = TRUE) +
-  my_plot_theme +
-  ggtitle("WN2050") +
-  theme(plot.title = element_text(size = 8, face = "plain", hjust = 0))
+# MOCK-UP CHANGE 3: G' on top (no x-axis), Delta(SNP-index) directly below it
+# (no chromosome strips), so each chromosome lines up vertically.
+top_of_stack <- theme(axis.title.x = element_blank(),
+                      axis.text.x  = element_blank(),
+                      axis.ticks.x = element_blank(),
+                      plot.margin  = margin(t = 5, r = 5, b = 1, l = 5),
+                      plot.title   = element_text(size = 8, face = "plain", hjust = 0))
+bottom_of_stack <- theme(strip.background = element_blank(),
+                         strip.text       = element_blank(),
+                         plot.margin      = margin(t = 1, r = 5, b = 5, l = 5))
+
+gprime_panel <- function(SNPset, regions, title) {
+  p <- plotQTLStats(SNPset = SNPset, var = "Gprime", plotThreshold = TRUE, q = QTL_Q)
+  add_qtl_shading(p, regions) + my_plot_theme + ggtitle(title) + top_of_stack
+}
+deltasnp_panel <- function(SNPset, regions) {
+  p <- plotQTLStats(SNPset = SNPset, var = "deltaSNP", plotIntervals = TRUE)
+  add_qtl_shading(p, regions) + my_plot_theme + bottom_of_stack
+}
+
+# JU2522 (G8 half vs uni): A on top of B
+p4a <- gprime_panel(ju2522_data, ju2522_regions, TITLE_JU2522)
+p4b <- deltasnp_panel(ju2522_data, ju2522_regions)
+
+# WN2050 (G8 half vs uni): C on top of D
+p4c <- gprime_panel(wn2050_data, wn2050_regions, TITLE_WN2050)
+p4d <- deltasnp_panel(wn2050_data, wn2050_regions)
 
 # --- Panel E: Embryo + Gravid + Genotype ---
 
@@ -100,7 +169,12 @@ rils   <- unique(df_geno$sample[grepl("^RIL ", df_geno$sample)])
 ril_id <- sub("^RIL ", "", rils)
 rils   <- rils[order(gsub("[0-9]", "", ril_id), as.numeric(gsub("[^0-9]", "", ril_id)))]
 
-line_order <- rev(c(DONOR, PARENT, rils))   # reversed: first strain at the top
+line_order <- rev(c(DONOR, PARENT, rils, EXTRA_LINES))   # reversed: first strain at the top
+
+## JU2610 was assayed on MYb114 only, so it is left out of the PA14 panels rather than
+## drawn as an empty row. The space it would have taken is kept as blank padding below,
+## so the four shared lines stay on the same rows as in panel F and in the genotype tracks.
+line_order_pa14 <- setdiff(line_order, EXTRA_LINES)
 
 df_geno$sample <- factor(df_geno$sample, levels = line_order)
 df_geno$index  <- as.numeric(df_geno$sample)
@@ -116,8 +190,10 @@ to_long <- function(df, measure_name) {
     mutate(measure = measure_name)
 }
 
-combined_long <- bind_rows(to_long(JU2522_embryo, "Embryo"),
-                           to_long(JU2522_gravid, "Gravid")) %>%
+combined_long <- bind_rows(to_long(JU2522_embryo,      "PA14_Embryo"),
+                           to_long(JU2522_gravid,      "PA14_Gravid"),
+                           to_long(JU2522_embryo_M114, "M114_Embryo"),
+                           to_long(JU2522_gravid_M114, "M114_Gravid")) %>%
   mutate(name = clean_name(name),
          # "N2" -> "JYIS8"
          name = ifelse(name %in% names(PHENO_ALIASES), unname(PHENO_ALIASES[name]), name),
@@ -126,15 +202,12 @@ combined_long <- bind_rows(to_long(JU2522_embryo, "Embryo"),
   # keep only the lines selected for panel E
   filter(name %in% line_order)
 
-## Sanity check: every selected line must have phenotype data for both measures
-missing <- combined_long %>%
-  distinct(measure, name) %>%
-  count(name) %>%
-  right_join(tibble(name = line_order), by = "name") %>%
-  filter(is.na(n) | n < 2) %>%
-  pull(name)
-if (length(missing) > 0) {
-  stop("No embryo and/or gravid data for: ", paste(missing, collapse = ", "),
+## Sanity check: every genotyped line needs all four measures; the extra lines need the MYb114 ones
+required <- bind_rows(expand_grid(name = setdiff(line_order, EXTRA_LINES), measure = MEASURES_4E),
+                      expand_grid(name = EXTRA_LINES, measure = c("M114_Embryo", "M114_Gravid")))
+missing <- anti_join(required, distinct(combined_long, measure, name), by = c("name", "measure"))
+if (nrow(missing) > 0) {
+  stop("Missing phenotype data for: ", paste(missing$name, missing$measure, collapse = "; "),
        "\nCheck the column names in the phenotype files or add them to PHENO_ALIASES.")
 }
 combined_long <- combined_long %>% mutate(name = factor(name, levels = line_order))
@@ -168,10 +241,7 @@ stars_from_p <- function(p) {
   )
 }
 
-sig_donor <- bind_rows(
-  dunnett_result(combined_long, "Embryo", DONOR),
-  dunnett_result(combined_long, "Gravid", DONOR)
-) %>% mutate(stars_donor = stars_from_p(p_adj)) %>% dplyr::select(measure, name, stars_donor)
+sig_donor <- map_dfr(MEASURES_4E, ~ dunnett_result(combined_long, .x, DONOR)) %>% mutate(stars_donor = stars_from_p(p_adj)) %>% dplyr::select(measure, name, stars_donor)
 
 summary_df <- summary_df %>%
   mutate(name = as.character(name)) %>%
@@ -179,10 +249,15 @@ summary_df <- summary_df %>%
   mutate(stars_donor = replace_na(stars_donor, ""),
          name = factor(name, levels = line_order))
 
+## MOCK-UP CHANGE 1: extra space above the top row of panel E for the QTL bar.
+## The same amount is added to the phenotype panels so the rows stay aligned.
+QTL_ROW <- 0.45
+
 ## Phenotype panel (embryo or gravid); stars = significance vs N2
 star_labels <- setNames(display_label(c(PARENT, DONOR)), c(PARENT, DONOR))   # genotype legend labels
 
-pheno_panel <- function(measure_name, x_label, y_labels_right = FALSE) {
+pheno_panel <- function(measure_name, x_label, title, y_labels_right = FALSE,
+                        lines = line_order) {
   pts  <- combined_long %>% filter(measure == measure_name)
   summ <- summary_df    %>% filter(measure == measure_name)
   
@@ -196,13 +271,18 @@ pheno_panel <- function(measure_name, x_label, y_labels_right = FALSE) {
               aes(x = mean + sd, y = name, label = stars_donor),
               hjust = -0.2, vjust = 0.75, size = 2.3) +
     # limits pin the row order; add = 0.5 lines rows up with the genotype panel
-    scale_y_discrete(limits = line_order, expand = expansion(add = 0.5),
+    # one row of blank space for every line this panel leaves out, so the row
+    # pitch matches the panels that show them all
+    scale_y_discrete(limits = lines,
+                     expand = expansion(add = c(0.5 + length(setdiff(line_order, lines)),
+                                                0.5 + QTL_ROW)),
                      position = if (y_labels_right) "right" else "left",
                      labels = display_label) +
     scale_x_continuous(expand = expansion(mult = c(0.05, 0.18))) +
-    labs(x = x_label, y = NULL) +
+    labs(x = x_label, y = NULL, title = title) +
     my_plot_theme +
-    theme(panel.grid.minor = element_blank())
+    theme(panel.grid.minor = element_blank(),
+          plot.title = element_text(size = 8, face = "plain", hjust = 0))
   
   if (!y_labels_right) {
     p <- p + theme(axis.text.y = element_blank(), axis.ticks.y = element_blank())
@@ -210,8 +290,15 @@ pheno_panel <- function(measure_name, x_label, y_labels_right = FALSE) {
   p
 }
 
-embryo_p <- pheno_panel("Embryo", "Average normalised embryo")
-gravid_p <- pheno_panel("Gravid", "% gravid", y_labels_right = TRUE)
+# Each pathogen is named once, above its pair of panels (the title runs across both)
+# Panel E = PA14 phenotypes + genotypes (row labels between them); panel F = the MYb114
+# specificity test, to the right of the genotypes, on the same rows.
+pa14_embryo_p <- pheno_panel("PA14_Embryo", "Average normalised\nembryo", TITLE_PA14, lines = line_order_pa14)
+pa14_gravid_p <- pheno_panel("PA14_Gravid", "% gravid",                     " ", y_labels_right = TRUE, lines = line_order_pa14)
+m114_embryo_p <- pheno_panel("M114_Embryo", "Average normalised\nembryo", TITLE_M114) +
+  labs(tag = "F") +                                   # its own panel letter, inside panel E's row
+  theme(plot.tag = element_text(size = 10, face = "plain"), plot.tag.position = "topleft")
+m114_gravid_p <- pheno_panel("M114_Gravid", "% gravid",                     " ", y_labels_right = TRUE)   # row labels repeated for panel F
 
 ## Genotype panels: one small plot per chromosome (no facet strips), each
 ## with its chromosome in the x-axis title. Without strips, every panel in
@@ -224,16 +311,42 @@ geno_fill <- scale_fill_manual(
   name   = "Genotype"
 )
 
+## MOCK-UP CHANGE 1: QTL regions on the chromosomes shown in panel E
+geno_regions <- ju2522_regions %>%
+  filter(CHROM %in% GENO_CHROM, length >= QTL_MIN_LENGTH)
+
 geno_chrom_plot <- function(ch, last = FALSE) {
+  n_rows <- length(line_order)
+  reg    <- geno_regions %>% filter(CHROM == ch)
+  edges  <- tibble(x = c(reg$start, reg$end))
+  
   ggplot(df_geno %>% filter(chrom == ch)) +
     geom_rect(aes(xmin = start, xmax = end, ymin = index, ymax = index + 1, fill = gt)) +
+    # region boundaries: white underlay so the dashes read on blue and orange
+    geom_segment(data = edges, aes(x = x, xend = x, y = 1, yend = n_rows + 1),
+                 colour = "white", linewidth = 0.7) +
+    geom_segment(data = edges,
+                 aes(x = x, xend = x, y = 1, yend = n_rows + 1, linetype = QTL_LABEL),
+                 colour = "black", linewidth = 0.35) +
+    # bar above the top row spanning the region, triangle at the G' peak
+    geom_rect(data = reg,
+              aes(xmin = start, xmax = end,
+                  ymin = n_rows + 1 + 0.14, ymax = n_rows + 1 + 0.26),
+              fill = "grey25") +
+    geom_point(data = reg,
+               aes(x = posMaxGprime, y = n_rows + 1 + 0.20, shape = "G' peak"),
+               size = 1.8, fill = "white", colour = "black", stroke = 0.4) +
+    scale_linetype_manual(values = setNames("dashed", QTL_LABEL), name = NULL) +
+    scale_shape_manual(values = c("G' peak" = 25), name = NULL) +
     geno_fill +
     scale_x_continuous(labels = \(x) x / 1e6, expand = c(0, 0)) +
-    scale_y_continuous(limits = c(1, length(line_order) + 1), expand = c(0, 0)) +
-    labs(x = paste0("Chr ", ch, " position (Mb)"), y = NULL) +
+    scale_y_continuous(limits = c(1, n_rows + 1 + QTL_ROW), expand = c(0, 0)) +
+    labs(x = paste0("Chr ", ch, " position (Mb)"), y = NULL, title = " ") +   # blank title keeps rows aligned
     my_plot_theme +
-    theme(axis.text.y  = element_blank(),
+    theme(plot.title   = element_text(size = 8),
+          axis.text.y  = element_blank(),
           axis.ticks.y = element_blank(),
+          panel.grid   = element_blank(),
           plot.margin  = margin(t = 5, r = if (last) 5 else 1.5, b = 5, l = 1.5))
 }
 
@@ -243,56 +356,66 @@ geno_plots <- map(seq_along(GENO_CHROM),
 # Width of each chromosome plot proportional to its length; together they
 # take the same share of the row as the single genotype panel did (2 units)
 chrom_len  <- map_dbl(GENO_CHROM, ~ max(df_geno$end[df_geno$chrom == .x]))
-geno_width <- 2 * chrom_len / sum(chrom_len)
+geno_width <- 2.4 * chrom_len / sum(chrom_len)
 
 ## Assemble panel E
 # l = 14 on the embryo panel leaves room for the "E" tag on its left
-embryo_p <- embryo_p + theme(plot.margin = margin(t = 5, r = 2, b = 5, l = 14))
-gravid_p <- gravid_p + theme(plot.margin = margin(t = 5, r = 2, b = 5, l = 2))
+pa14_embryo_p <- pa14_embryo_p + theme(plot.margin = margin(t = 1, r = 2, b = 1, l = 14))
+pa14_gravid_p <- pa14_gravid_p + theme(plot.margin = margin(t = 1, r = 2, b = 1, l = 2))
+m114_embryo_p <- m114_embryo_p + theme(plot.margin = margin(t = 1, r = 2, b = 1, l = 16))
+m114_gravid_p <- m114_gravid_p + theme(plot.margin = margin(t = 1, r = 2, b = 1, l = 2))
 
-panel_e_raw <- wrap_plots(c(list(embryo_p, gravid_p), geno_plots), nrow = 1) +
-  plot_layout(widths = c(1, 1, geno_width), guides = "collect") &
+panel_e_raw <- wrap_plots(c(list(pa14_embryo_p, pa14_gravid_p), geno_plots, list(m114_embryo_p, m114_gravid_p)), nrow = 1) +
+  plot_layout(widths = c(1, 1, geno_width, 1, 1), guides = "collect") +
+  # MOCK-UP CHANGE 2: pathogen named above panel E
+  plot_annotation(title = TITLE_RILS,
+                  # t = 12 drops the title to the level of the "E" tag; l = 14
+                  # starts it at the left edge of the first panel
+                  theme = theme(plot.title = element_text(size = 8, face = "plain",
+                                                          margin = margin(t = 4, l = 14, b = 1)))) &
   theme(legend.position = "bottom", legend.box = "horizontal")
 
 # wrap as one element so it gets a single tag ("E"), placed beside the
 # top-left of the panels as in Figure 5
 panel_e <- wrap_elements(full = panel_e_raw) +
   theme(
-    plot.margin = margin(t = 14, r = 5, b = 5, l = 5),
+    plot.margin = margin(t = 0, r = 5, b = 2, l = 5),   # trimmed: the row was losing ~17 mm to margins
     plot.tag    = element_text(size = 10, face = "plain")
   )
 
 # ==============================================================================
 # 3. Patchwork Assembly
 # ==============================================================================
-# Layout design: 'EE' makes the final plot span the bottom row.
-layout_design <- "
-  AB
-  CD
-  EE
+# MOCK-UP CHANGE 3: one column per strain. A (G') sits on B (Delta SNP-index)
+# for JU2522; C sits on D for WN2050. The interval / QTL legends are identical
+# across panels, so they are collected and drawn once under the A-D block.
+layout_abcd <- "
+  AC
+  BD
 "
+panels_abcd <- wrap_plots(A = p4a, B = p4b, C = p4c, D = p4d, design = layout_abcd) +
+  plot_layout(guides = "collect") &
+  theme(legend.position = "bottom", legend.box = "horizontal",
+        legend.margin = margin(t = 0, b = 0))
 
-# Panel E now has 4 rows instead of 8; if they look too tall, try
-# heights = c(1, 1, 0.8) here and a smaller ggsave height (~190 mm).
-final_figure_4 <- p4a + p4b + p4c + p4d + panel_e +
-  plot_layout(design = layout_design, heights = c(1, 1, 1.3)) +
+final_figure_4 <- panels_abcd / panel_e +
+  plot_layout(heights = c(FIG4_HEIGHT_ABCD, FIG4_HEIGHT_E)) +   # panel E compressed vertically
   plot_annotation(tag_levels = 'A') &
   theme(
     plot.tag = element_text(size = 10, face = "plain"),
-    plot.tag.position = "topleft",
-    legend.position = "bottom",
-    legend.box = "horizontal"
+    plot.tag.position = "topleft"
   )
 
 final_figure_4   # view in RStudio
 
 # Export
-ggsave("Figure_4_Final.pdf",
-       plot = final_figure_4,
-       width = 180,
-       height = 220,
-       units = "mm",
-       device = cairo_pdf)
+#ggsave("Figure_4_Final.pdf",
+#       plot = final_figure_4,
+#       width = 180,
+#       height = FIG4_HEIGHT_MM,
+#       units = "mm",
+#       device = cairo_pdf)
+save_figure(final_figure_4, "Figure_4_Final.pdf", rows = 3)
 
 # ==============================================================================
 # 4. QTL Table Export
@@ -303,7 +426,7 @@ ju2522_qtl <- getQTLTable(
   method   = "Gprime",
   alpha    = 0.01,
   export   = TRUE,
-  fileName = "JU2522_G8_QTL_low_regions.csv"
+  fileName = "JU2522_G8_QTL_half_regions.csv"
 )
 
 # WN2050 (G8, uninfected vs half pathogen)
@@ -312,7 +435,7 @@ wn2050_qtl <- getQTLTable(
   method   = "Gprime",
   alpha    = 0.01,
   export   = TRUE,
-  fileName = "WN2050_G8_QTL_low_regions.csv"
+  fileName = "WN2050_G8_QTL_half_regions.csv"
 )
 
 JU2522_fitness     <- combined_long
@@ -405,8 +528,8 @@ relabel_measure <- function(df) {
 }
 
 # ---- Figure 4E ----
-fig4e <- panel_e_stats(JU2522_fitness, donor = DONOR,
-                       donor_label = DONOR_LABEL, line_order = line_order)
+fig4e <- panel_e_stats(JU2522_fitness, donor = DONOR, donor_label = DONOR_LABEL,
+                       line_order = line_order, measures = MEASURES_4E)
 fig4e <- lapply(fig4e, relabel_measure)
 
 fig4e$stats
@@ -417,7 +540,7 @@ fig4e$levene
 # 6. Raw data for supplementary data (same layout as fig3e_raw / fig5de$raw)
 # ==============================================================================
 fig4e_raw <- JU2522_fitness %>%
-  arrange(factor(measure, levels = c("Embryo", "Gravid")),
+  arrange(factor(measure, levels = MEASURES_4E),
           factor(name, levels = rev(line_order))) %>%   # same order as the figure, top to bottom
   transmute(panel  = unname(panel_labels_4e[measure]),
             strain = display_label(as.character(name)),  # JYIS8 shown as "N2", as on the figure

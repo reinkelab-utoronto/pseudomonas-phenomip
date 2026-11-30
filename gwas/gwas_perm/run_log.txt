@@ -1,0 +1,45 @@
+heterozygous (NA) cells: 11 in 10 markers, chromosomes ['MtDNA']
+21536 markers x 102 strains; chromosomes: {'III': 4322, 'II': 4311, 'X': 4060, 'IV': 3683, 'V': 3367, 'I': 1765, 'MtDNA': 28}
+mapped PA_avg_auc_zscore (102 strains)
+mapped PA_avg_slope_zscore (102 strains)
+mapped PV_avg_auc_zscore (102 strains)
+mapped PV_avg_slope_zscore (102 strains)
+mapped M395_avg_auc_zscore (102 strains)
+./02_run_gcta.sh: line 16: 497540 Segmentation fault      (core dumped) "$GCTA_BIN" "$@" 2>&1
+     497541 Done                    | cat > /dev/null
+  GCTA failed (attempt 1): --fastGWA-mlm-exact --grm-sparse grm/sparse --bfile geno/gwa --out gcta_out/M395_avg_slope_zscore_inbred --pheno traits/M395_avg_slope_zscore.tsv --thread-num 1
+./02_run_gcta.sh: line 16: 497554 Segmentation fault      (core dumped) "$GCTA_BIN" "$@" 2>&1
+     497555 Done                    | cat > /dev/null
+  GCTA failed (attempt 2): --fastGWA-mlm-exact --grm-sparse grm/sparse --bfile geno/gwa --out gcta_out/M395_avg_slope_zscore_inbred --pheno traits/M395_avg_slope_zscore.tsv --thread-num 1
+./02_run_gcta.sh: line 16: 497569 Segmentation fault      (core dumped) "$GCTA_BIN" "$@" 2>&1
+     497570 Done                    | cat > /dev/null
+  GCTA failed (attempt 3): --fastGWA-mlm-exact --grm-sparse grm/sparse --bfile geno/gwa --out gcta_out/M395_avg_slope_zscore_inbred --pheno traits/M395_avg_slope_zscore.tsv --thread-num 1
+  M395_avg_slope_zscore: GCTA inbred scan failed, using fallback_scan.py
+  M395_avg_slope_zscore inbred: written by fallback_scan.py (model LR)
+mapped M395_avg_slope_zscore (102 strains)
+mapped M114_avg_auc_zscore (102 strains)
+./02_run_gcta.sh: line 16: 497925 Segmentation fault      (core dumped) "$GCTA_BIN" "$@" 2>&1
+     497926 Done                    | cat > /dev/null
+  GCTA failed (attempt 1): --fastGWA-mlm-exact --grm-sparse grm/sparse --bfile geno/gwa --out gcta_out/M114_avg_slope_zscore_inbred --pheno traits/M114_avg_slope_zscore.tsv --thread-num 1
+./02_run_gcta.sh: line 16: 497954 Segmentation fault      (core dumped) "$GCTA_BIN" "$@" 2>&1
+     497955 Done                    | cat > /dev/null
+  GCTA failed (attempt 2): --fastGWA-mlm-exact --grm-sparse grm/sparse --bfile geno/gwa --out gcta_out/M114_avg_slope_zscore_inbred --pheno traits/M114_avg_slope_zscore.tsv --thread-num 1
+./02_run_gcta.sh: line 16: 497977 Segmentation fault      (core dumped) "$GCTA_BIN" "$@" 2>&1
+     497978 Done                    | cat > /dev/null
+  GCTA failed (attempt 3): --fastGWA-mlm-exact --grm-sparse grm/sparse --bfile geno/gwa --out gcta_out/M114_avg_slope_zscore_inbred --pheno traits/M114_avg_slope_zscore.tsv --thread-num 1
+  M114_avg_slope_zscore: GCTA inbred scan failed, using fallback_scan.py
+  M114_avg_slope_zscore inbred: written by fallback_scan.py (model MLM)
+mapped M114_avg_slope_zscore (102 strains)
+mapped M117_avg_auc_zscore (102 strains)
+./02_run_gcta.sh: line 16: 498146 Segmentation fault      (core dumped) "$GCTA_BIN" "$@" 2>&1
+     498147 Done                    | cat > /dev/null
+  GCTA failed (attempt 1): --fastGWA-mlm-exact --grm-sparse grm/sparse --bfile geno/gwa --out gcta_out/M117_avg_slope_zscore_inbred --pheno traits/M117_avg_slope_zscore.tsv --thread-num 1
+./02_run_gcta.sh: line 16: 498155 Segmentation fault      (core dumped) "$GCTA_BIN" "$@" 2>&1
+     498156 Done                    | cat > /dev/null
+  GCTA failed (attempt 2): --fastGWA-mlm-exact --grm-sparse grm/sparse --bfile geno/gwa --out gcta_out/M117_avg_slope_zscore_inbred --pheno traits/M117_avg_slope_zscore.tsv --thread-num 1
+./02_run_gcta.sh: line 16: 498164 Segmentation fault      (core dumped) "$GCTA_BIN" "$@" 2>&1
+     498165 Done                    | cat > /dev/null
+  GCTA failed (attempt 3): --fastGWA-mlm-exact --grm-sparse grm/sparse --bfile geno/gwa --out gcta_out/M117_avg_slope_zscore_inbred --pheno traits/M117_avg_slope_zscore.tsv --thread-num 1
+  M117_avg_slope_zscore: GCTA inbred scan failed, using fallback_scan.py
+  M117_avg_slope_zscore inbred: written by fallback_scan.py (model MLM)
+mapped M117_avg_slope_zscore (102 strains)

@@ -25,8 +25,9 @@ my_plot_theme <- theme_bw(base_size = 8) +
 # ==============================================================================
 ju2250_data <- read.csv("JU2250_uni_vs_m_results.csv")
 
-JU2250_embryo <- read.csv("JU2250_RILs_avg_embryos.csv", check.names = FALSE)   # <-- EDIT path if needed
-JU2250_gravid <- read.csv("JU2250_RILs_gravid.csv",      check.names = FALSE)   # <-- EDIT path if needed
+# fileEncoding = "UTF-8-BOM": these CSVs start with a byte-order mark (harmless on a Mac, needed on Linux)
+JU2250_embryo <- read.csv("JU2250_RILs_avg_embryos.csv", check.names = FALSE, fileEncoding = "UTF-8-BOM")
+JU2250_gravid <- read.csv("JU2250_RILs_gravid.csv",      check.names = FALSE, fileEncoding = "UTF-8-BOM")
 geno_raw      <- readr::read_tsv("JU2250_RILs_joint.filtered.tsv", show_col_types = FALSE)
 
 # Panels D/E: wild isolates on MYb395
@@ -47,20 +48,58 @@ GENO_EXCLUDE <- c("JU2250_CAENDR")
 # Chromosomes shown (in this order) in the genotype panel
 GENO_CHROM <- c("X")
 
+# Pathogen and dose in the panel titles (same style as Figures 3 and 4)
+TITLE_JU2250   <- bquote("JU2250, " * italic("P. canadensis") * " MYb395 (100%)")
+TITLE_RILS     <- bquote("JU2250 RILs, " * italic("P. canadensis") * " MYb395")
+TITLE_ISOLATES <- bquote("Wild isolates, " * italic("P. canadensis") * " MYb395")
+
+# QTL regions (G', q < 0.01): shaded in A-B and marked on the panel C genotype tracks if any exist.
+# With the 20x depth filter, no JU2250 region reaches q < 0.01, so nothing is drawn.
+QTL_Q          <- 0.01
+QTL_LABEL      <- "QTL region (G', q < 0.01)"
+QTL_SHADE      <- "grey78"
+QTL_MIN_LENGTH <- 1e6
+
+# Share of the figure height given to the A-B, C and D-E rows (the total comes from figure_style.R)
+FIG5_HEIGHTS   <- c(1.1, 1.4, 1.1)
+
+# Highest G' on each chromosome shown in panel C, marked with an arrow. No JU2250 region
+# reaches q < 0.01 at the 20x depth filter, so the peak is marked but no region is shaded.
+MARK_GPRIME_PEAK <- TRUE
+PEAK_LABEL       <- "Highest G' (not significant)"
+
 # ==============================================================================
 # 2. Build the Plots
 # ==============================================================================
 
 # --- Panels A/B: QTL plots ---
-p5a <- plotQTLStats(SNPset = ju2250_data, var = "Gprime", plotThreshold = TRUE, q = 0.01) +
-  my_plot_theme +
-  ggtitle("JU2250") +
-  theme(plot.title = element_text(size = 8, face = "plain", hjust = 0))
+# Significant regions straight from QTLseqr; an empty table if nothing passes q < 0.01
+qtl_regions <- function(SNPset, q = QTL_Q) {
+  if (!any(SNPset$qvalue < q, na.rm = TRUE)) {
+    return(tibble(CHROM = character(), start = numeric(), end = numeric(),
+                  posMaxGprime = numeric(), length = numeric()))
+  }
+  suppressWarnings(getQTLTable(SNPset = SNPset, method = "Gprime", alpha = q, export = FALSE)) %>%
+    ungroup() %>%
+    transmute(CHROM = as.character(CHROM), start, end, posMaxGprime, length)
+}
+ju2250_regions <- qtl_regions(ju2250_data)
 
-p5b <- plotQTLStats(SNPset = ju2250_data, var = "deltaSNP", plotIntervals = TRUE) +
-  my_plot_theme +
-  ggtitle("JU2250") +
-  theme(plot.title = element_text(size = 8, face = "plain", hjust = 0))
+add_qtl_shading <- function(p, regions) {
+  if (nrow(regions) == 0) return(p)
+  band <- geom_rect(data = regions,
+                    aes(xmin = start, xmax = end, ymin = -Inf, ymax = Inf, fill = QTL_LABEL),
+                    inherit.aes = FALSE, alpha = 0.55)
+  p$layers <- c(list(band), p$layers)
+  p + scale_fill_manual(values = setNames(QTL_SHADE, QTL_LABEL), name = NULL)
+}
+
+# A and B side by side (one strain only, so no column-per-strain stacking is needed)
+title_theme <- theme(plot.title = element_text(size = 8, face = "plain", hjust = 0))
+p5a <- add_qtl_shading(plotQTLStats(SNPset = ju2250_data, var = "Gprime", plotThreshold = TRUE, q = QTL_Q),
+                       ju2250_regions) + my_plot_theme + ggtitle(TITLE_JU2250) + title_theme
+p5b <- add_qtl_shading(plotQTLStats(SNPset = ju2250_data, var = "deltaSNP", plotIntervals = TRUE),
+                       ju2250_regions) + my_plot_theme + ggtitle(TITLE_JU2250) + title_theme
 
 # --- Panel C: Embryo + Gravid + Genotype ---
 
@@ -159,6 +198,18 @@ summary_df <- summary_df %>%
   mutate(stars_donor = replace_na(stars_donor, ""),
          name = factor(name, levels = line_order))
 
+## Position of the highest G' on each chromosome shown in panel C
+gprime_peaks <- ju2250_data %>%
+  filter(CHROM %in% GENO_CHROM) %>%
+  group_by(CHROM) %>%
+  slice_max(Gprime, n = 1, with_ties = FALSE) %>%
+  ungroup() %>%
+  transmute(CHROM = as.character(CHROM), pos = POS, Gprime)
+
+## Extra space above the top row of panel C for the QTL bar or the peak arrow
+QTL_ROW <- if (nrow(ju2250_regions %>% filter(CHROM %in% GENO_CHROM, length >= QTL_MIN_LENGTH)) > 0 ||
+               MARK_GPRIME_PEAK) 0.45 else 0
+
 ## Phenotype panel (embryo or gravid); stars = significance vs N2
 star_labels <- setNames(display_label(c(PARENT, DONOR)), c(PARENT, DONOR))   # genotype legend labels
 
@@ -176,7 +227,7 @@ pheno_panel <- function(measure_name, x_label, y_labels_right = FALSE) {
               aes(x = mean + sd, y = name, label = stars_donor),
               hjust = -0.2, vjust = 0.75, size = 2.3) +
     # limits pin the row order; add = 0.5 lines rows up with the genotype panel
-    scale_y_discrete(limits = line_order, expand = expansion(add = 0.5),
+    scale_y_discrete(limits = line_order, expand = expansion(add = c(0.5, 0.5 + QTL_ROW)),
                      position = if (y_labels_right) "right" else "left",
                      labels = display_label) +
     scale_x_continuous(expand = expansion(mult = c(0.05, 0.18))) +
@@ -204,16 +255,43 @@ geno_fill <- scale_fill_manual(
   name   = "Genotype"
 )
 
+## QTL regions on the chromosomes shown in panel C (none for JU2250 at 20x)
+geno_regions <- ju2250_regions %>% filter(CHROM %in% GENO_CHROM, length >= QTL_MIN_LENGTH)
+
 geno_chrom_plot <- function(ch, last = FALSE) {
-  ggplot(df_geno %>% filter(chrom == ch)) +
-    geom_rect(aes(xmin = start, xmax = end, ymin = index, ymax = index + 1, fill = gt)) +
-    geno_fill +
+  n_rows <- length(line_order)
+  reg    <- geno_regions %>% filter(CHROM == ch)
+  p <- ggplot(df_geno %>% filter(chrom == ch)) +
+    geom_rect(aes(xmin = start, xmax = end, ymin = index, ymax = index + 1, fill = gt))
+  if (MARK_GPRIME_PEAK) {                               # arrow at the highest G' on this chromosome
+    pk <- gprime_peaks %>% filter(CHROM == ch)
+    p <- p +
+      geom_point(data = pk, aes(x = pos, y = n_rows + 1 + 0.20, shape = PEAK_LABEL),
+                 size = 1.8, fill = "white", colour = "black", stroke = 0.4) +
+      scale_shape_manual(values = setNames(25, PEAK_LABEL), name = NULL)
+  }
+  if (nrow(reg) > 0) {
+    edges <- tibble(x = c(reg$start, reg$end))
+    p <- p +
+      geom_segment(data = edges, aes(x = x, xend = x, y = 1, yend = n_rows + 1),
+                   colour = "white", linewidth = 0.7) +
+      geom_segment(data = edges, aes(x = x, xend = x, y = 1, yend = n_rows + 1, linetype = QTL_LABEL),
+                   colour = "black", linewidth = 0.35) +
+      geom_rect(data = reg, aes(xmin = start, xmax = end, ymin = n_rows + 1 + 0.14, ymax = n_rows + 1 + 0.26),
+                fill = "grey25") +
+      geom_point(data = reg, aes(x = posMaxGprime, y = n_rows + 1 + 0.20, shape = "G' peak"),
+                 size = 1.8, fill = "white", colour = "black", stroke = 0.4) +
+      scale_linetype_manual(values = setNames("dashed", QTL_LABEL), name = NULL) +
+      scale_shape_manual(values = c("G' peak" = 25), name = NULL)
+  }
+  p + geno_fill +
     scale_x_continuous(labels = \(x) x / 1e6, expand = c(0, 0)) +
-    scale_y_continuous(limits = c(1, length(line_order) + 1), expand = c(0, 0)) +
+    scale_y_continuous(limits = c(1, n_rows + 1 + QTL_ROW), expand = c(0, 0)) +
     labs(x = paste0("Chr ", ch, " position (Mb)"), y = NULL) +
     my_plot_theme +
     theme(axis.text.y  = element_blank(),
           axis.ticks.y = element_blank(),
+          panel.grid   = element_blank(),
           plot.margin  = margin(t = 5, r = if (last) 5 else 1.5, b = 5, l = 1.5))
 }
 
@@ -231,14 +309,17 @@ embryo_p <- embryo_p + theme(plot.margin = margin(t = 5, r = 2, b = 5, l = 14))
 gravid_p <- gravid_p + theme(plot.margin = margin(t = 5, r = 2, b = 5, l = 2))
 
 panel_c_raw <- wrap_plots(c(list(embryo_p, gravid_p), geno_plots), nrow = 1) +
-  plot_layout(widths = c(1, 1, geno_width), guides = "collect") &
+  plot_layout(widths = c(1, 1, geno_width), guides = "collect") +
+  plot_annotation(title = TITLE_RILS,
+                  theme = theme(plot.title = element_text(size = 8, face = "plain",
+                                                          margin = margin(t = 12, l = 14, b = 2)))) &
   theme(legend.position = "bottom", legend.box = "horizontal")
 
 # wrap as one element so it gets a single tag ("C"), placed beside the
 # top-left of the panels
 panel_c <- wrap_elements(full = panel_c_raw) +
   theme(
-    plot.margin = margin(t = 14, r = 5, b = 5, l = 5),
+    plot.margin = margin(t = 2, r = 5, b = 5, l = 5),   # the title row provides the top space
     plot.tag    = element_text(size = 10, face = "plain")
   )
 
@@ -321,13 +402,14 @@ isolate_panel <- function(d, y_label, title = NULL, y_breaks = waiver()) {
           axis.text.x = element_text(angle = 45, hjust = 1))
 }
 
-p5d <- isolate_panel(M395_embryo, "Average normalised embryo")
+p5d <- isolate_panel(M395_embryo, "Average normalised embryo", title = TITLE_ISOLATES)
 p5e <- isolate_panel(M395_gravid, "% gravid",
                      y_breaks = seq(0, 100, 25))   # ticks stop at 100
 
 # ==============================================================================
 # 3. Patchwork Assembly
 # ==============================================================================
+# A and B side by side; then the RILs (C); then D and E
 layout_design <- "
   AB
   CC
@@ -335,7 +417,7 @@ layout_design <- "
 "
 
 final_figure_5 <- p5a + p5b + panel_c + p5d + p5e +
-  plot_layout(design = layout_design, heights = c(1, 2, 1)) +
+  plot_layout(design = layout_design, heights = FIG5_HEIGHTS) +
   plot_annotation(tag_levels = 'A') &
   theme(
     plot.tag = element_text(size = 10, face = "plain"),
@@ -344,23 +426,20 @@ final_figure_5 <- p5a + p5b + panel_c + p5d + p5e +
     legend.box = "horizontal"
   )
 
-ggsave("Figure_5_Final.pdf",
-       plot = final_figure_5,
-       width = 180,
-       height = 220,
-       units = "mm",
-       device = cairo_pdf)
+save_figure(final_figure_5, "Figure_5_Final.pdf", rows = 3)
 
 # ==============================================================================
 # 4. QTL Table Export
 # ==============================================================================
-ju2250_qtl <- getQTLTable(
-  SNPset   = ju2250_data,
-  method   = "Gprime",
-  alpha    = 0.01,
-  export   = TRUE,
-  fileName = "ju2250_QTL_regions.csv"
-)
+# getQTLTable() fails when no window passes q < 0.01, so write an empty table in that case
+if (nrow(ju2250_regions) > 0) {
+  ju2250_qtl <- getQTLTable(SNPset = ju2250_data, method = "Gprime", alpha = 0.01,
+                            export = TRUE, fileName = "ju2250_QTL_regions.csv")
+} else {
+  ju2250_qtl <- ju2250_regions
+  write.csv(ju2250_qtl, "ju2250_QTL_regions.csv", row.names = FALSE)
+  message("JU2250: no QTL at q < 0.01; ju2250_QTL_regions.csv written empty")
+}
 
 JU2250_fitness     <- combined_long
 JU2250_breakpoints <- df_geno

@@ -9,12 +9,17 @@ env_reg <- new.env()
 source("minipheno/correlation_allstatsAUC.R", local = env_auc)
 source("minipheno/correlation_allstatsregression.R", local = env_reg)
 
+# The correlation labels come from the sourced scripts, which spell out "rho".
+# Draw the Greek letter instead, as in Supp. Fig. S1 and the other figures.
+greek_rho <- function(x) gsub("\\brho\\b", "\u03c1", x)
+
+
 # 2. Extract plot data and stats data from both environments
 df_auc_avg <- env_auc$plot_df
-stats_auc_avg <- env_auc$stats_df_avg
+stats_auc_avg <- env_auc$stats_df_avg %>% mutate(label = greek_rho(label))
 
 df_reg_avg <- env_reg$plot_df
-stats_reg_avg <- env_reg$stats_df_avg
+stats_reg_avg <- env_reg$stats_df_avg %>% mutate(label = greek_rho(label))
 
 # 3. Build Panel A (AUC averaged correlation)
 p_auc_supp5 <- ggplot(df_auc_avg, aes(x = pheno6_z, y = mini_z)) +
@@ -91,12 +96,13 @@ supp_fig_5_combined <- p_auc_supp5 + p_reg_supp5 +
 supp_fig_5_combined
 
 # 6. Export Supplementary Figure 5
-ggsave("supp_fig5.pdf", 
-       plot = supp_fig_5_combined, 
-       width = 180, 
-       height = 220/2, 
-       units = "mm", 
-       device = cairo_pdf)
+#ggsave("supp_fig5.pdf", 
+#       plot = supp_fig_5_combined, 
+#       width = 180, 
+#       height = 220/2, 
+#       units = "mm", 
+#       device = cairo_pdf)
+save_figure(supp_fig_5_combined, "supp_fig5.pdf", rows = 2)
 
 
 # ==============================================================================

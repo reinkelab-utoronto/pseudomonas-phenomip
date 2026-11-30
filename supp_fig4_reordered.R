@@ -85,15 +85,16 @@ combined_correlations <- auc_corr_plot + reg_corr_plot +
   )
 
 # View the result
-combined_correlations
+#combined_correlations
 
 # 7. Export the final combined correlation figure
-ggsave("supp_fig4.pdf", 
-       plot = combined_correlations, 
-       width = 180, 
-       height = 220/2, 
-       units = "mm", 
-       device = cairo_pdf)
+#ggsave("supp_fig4.pdf", 
+#       plot = combined_correlations, 
+#       width = 180, 
+#       height = 220/2, 
+#       units = "mm", 
+#       device = cairo_pdf)
+save_figure(combined_correlations, "supp_fig4.pdf", rows = 1)
 
 
 

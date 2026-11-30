@@ -25,8 +25,8 @@ my_plot_theme <- theme_bw(base_size = 8) +
 ju2610_data <- read.csv("JU2610_uni_vs_full_results.csv")
 ed3005_data <- read.csv("ED3005_uni_vs_full_results.csv")
 
-JU2610_embryo <- read.csv("JU2610_RILs_M114_avg_embryos.csv", check.names = FALSE)
-JU2610_gravid <- read.csv("JU2610_RILs_M114_gravid.csv",      check.names = FALSE)
+JU2610_embryo <- read.csv("JU2610_RILs_M114_avg_embryos.csv", check.names = FALSE, fileEncoding = "UTF-8-BOM")
+JU2610_gravid <- read.csv("JU2610_RILs_M114_gravid.csv",      check.names = FALSE, fileEncoding = "UTF-8-BOM")
 geno_raw      <- readr::read_tsv("JU2610_RILs_joint.filtered.tsv", show_col_types = FALSE)
 
 # ---- Settings for panel E ----
@@ -40,36 +40,83 @@ PHENO_ALIASES <- c(N2 = DONOR)
 # Chromosomes shown (as facets, in this order) in the genotype panel
 GENO_CHROM <- c("IV", "X")
 
+# Pathogen and dose shown in the panel titles (following Aaron's Figure 4 mock-up)
+TITLE_JU2610 <- bquote("JU2610, " * italic("P. poae") * " MYb114 (100%)")
+TITLE_ED3005 <- bquote("ED3005, " * italic("P. poae") * " MYb114 (100%)")
+TITLE_RILS   <- bquote("JU2610 RILs, " * italic("P. poae") * " MYb114")
+
+# QTL regions (G', q < 0.01): shaded in A-D and marked on the panel E genotype tracks
+QTL_Q          <- 0.01                              # same q as the threshold line
+QTL_LABEL      <- "QTL region (G', q < 0.01)"       # legend text
+QTL_SHADE      <- "grey78"                          # shading in panels A-D
+QTL_MIN_LENGTH <- 1e6   # regions shorter than this (bp) are not drawn on the panel E tracks
+
 # Panel labels used in the supplementary tables (same style as Figure 5D-E / Supp Fig 22)
 panel_labels_3e <- c(Embryo = "E: Average normalised embryo",
                      Gravid = "E: % gravid")
+
+# Figure size and the share of the height given to panels A-D vs panel E
+FIG3_HEIGHT_MM   <- 220
+FIG3_HEIGHT_ABCD <- 2
+FIG3_HEIGHT_E    <- 1
 
 # ==============================================================================
 # 2. Build the Plots
 # ==============================================================================
 
 # --- Panels A-D: QTL plots ---
-# JU2610
-p3a <- plotQTLStats(SNPset = ju2610_data, var = "Gprime", plotThreshold = TRUE, q = 0.01) +
-  my_plot_theme +
-  ggtitle("JU2610") +
-  theme(plot.title = element_text(size = 8, face = "plain", hjust = 0))
 
-p3b <- plotQTLStats(SNPset = ju2610_data, var = "deltaSNP", plotIntervals = TRUE) +
-  my_plot_theme +
-  ggtitle("JU2610") +
-  theme(plot.title = element_text(size = 8, face = "plain", hjust = 0))
+# Significant regions straight from QTLseqr (same call as the QTL table export in section 4)
+qtl_regions <- function(SNPset, q = QTL_Q) {
+  if (!any(SNPset$qvalue < q, na.rm = TRUE)) {
+    return(tibble(CHROM = character(), start = numeric(), end = numeric(),
+                  posMaxGprime = numeric(), length = numeric()))
+  }
+  suppressWarnings(getQTLTable(SNPset = SNPset, method = "Gprime",
+                               alpha = q, export = FALSE)) %>%
+    ungroup() %>%
+    transmute(CHROM = as.character(CHROM), start, end, posMaxGprime, length)
+}
+ju2610_regions <- qtl_regions(ju2610_data)
+ed3005_regions <- qtl_regions(ed3005_data)
 
-# ED3005
-p3c <- plotQTLStats(SNPset = ed3005_data, var = "Gprime", plotThreshold = TRUE, q = 0.01) +
-  my_plot_theme +
-  ggtitle("ED3005") +
-  theme(plot.title = element_text(size = 8, face = "plain", hjust = 0))
+# Shaded band behind the QTLseqr line for each region
+add_qtl_shading <- function(p, regions) {
+  if (nrow(regions) == 0) return(p)
+  band <- geom_rect(data = regions,
+                    aes(xmin = start, xmax = end, ymin = -Inf, ymax = Inf, fill = QTL_LABEL),
+                    inherit.aes = FALSE, alpha = 0.55)
+  p$layers <- c(list(band), p$layers)          # band goes underneath the lines
+  p + scale_fill_manual(values = setNames(QTL_SHADE, QTL_LABEL), name = NULL)
+}
 
-p3d <- plotQTLStats(SNPset = ed3005_data, var = "deltaSNP", plotIntervals = TRUE) +
-  my_plot_theme +
-  ggtitle("ED3005") +
-  theme(plot.title = element_text(size = 8, face = "plain", hjust = 0))
+# G' on top (no x-axis), Delta(SNP-index) directly below it (no chromosome strips),
+# so each chromosome lines up vertically within a strain's column
+top_of_stack <- theme(axis.title.x = element_blank(),
+                      axis.text.x  = element_blank(),
+                      axis.ticks.x = element_blank(),
+                      plot.margin  = margin(t = 5, r = 5, b = 1, l = 5),
+                      plot.title   = element_text(size = 8, face = "plain", hjust = 0))
+bottom_of_stack <- theme(strip.background = element_blank(),
+                         strip.text       = element_blank(),
+                         plot.margin      = margin(t = 1, r = 5, b = 5, l = 5))
+
+gprime_panel <- function(SNPset, regions, title) {
+  p <- plotQTLStats(SNPset = SNPset, var = "Gprime", plotThreshold = TRUE, q = QTL_Q)
+  add_qtl_shading(p, regions) + my_plot_theme + ggtitle(title) + top_of_stack
+}
+deltasnp_panel <- function(SNPset, regions) {
+  p <- plotQTLStats(SNPset = SNPset, var = "deltaSNP", plotIntervals = TRUE)
+  add_qtl_shading(p, regions) + my_plot_theme + bottom_of_stack
+}
+
+# JU2610 (100% MYb114 vs uninfected): A on top of B
+p3a <- gprime_panel(ju2610_data, ju2610_regions, TITLE_JU2610)
+p3b <- deltasnp_panel(ju2610_data, ju2610_regions)
+
+# ED3005 (100% MYb114 vs uninfected): C on top of D
+p3c <- gprime_panel(ed3005_data, ed3005_regions, TITLE_ED3005)
+p3d <- deltasnp_panel(ed3005_data, ed3005_regions)
 
 # --- Panel E: Embryo + Gravid + Genotype ---
 
@@ -167,6 +214,10 @@ summary_df <- summary_df %>%
   mutate(stars_donor = replace_na(stars_donor, ""),
          name = factor(name, levels = line_order))
 
+## Extra space above the top row of panel E for the QTL bar; the same amount is added to the
+## phenotype panels so the rows stay aligned.
+QTL_ROW <- 0.45
+
 ## Phenotype panel (embryo or gravid); stars = significance vs N2
 star_labels <- setNames(display_label(c(PARENT, DONOR)), c(PARENT, DONOR))   # genotype legend labels
 
@@ -184,7 +235,7 @@ pheno_panel <- function(measure_name, x_label, y_labels_right = FALSE) {
               aes(x = mean + sd, y = name, label = stars_donor),
               hjust = -0.2, vjust = 0.75, size = 2.3) +
     # limits pin the row order; add = 0.5 lines rows up with the genotype panel
-    scale_y_discrete(limits = line_order, expand = expansion(add = 0.5),
+    scale_y_discrete(limits = line_order, expand = expansion(add = c(0.5, 0.5 + QTL_ROW)),
                      position = if (y_labels_right) "right" else "left",
                      labels = display_label) +
     scale_x_continuous(expand = expansion(mult = c(0.05, 0.18))) +
@@ -212,16 +263,40 @@ geno_fill <- scale_fill_manual(
   name   = "Genotype"
 )
 
+## QTL regions on the chromosomes shown in panel E (JU2610 BSA)
+geno_regions <- ju2610_regions %>%
+  filter(CHROM %in% GENO_CHROM, length >= QTL_MIN_LENGTH)
+
 geno_chrom_plot <- function(ch, last = FALSE) {
+  n_rows <- length(line_order)
+  reg    <- geno_regions %>% filter(CHROM == ch)
+  edges  <- tibble(x = c(reg$start, reg$end))
+
   ggplot(df_geno %>% filter(chrom == ch)) +
     geom_rect(aes(xmin = start, xmax = end, ymin = index, ymax = index + 1, fill = gt)) +
+    # region boundaries: white underlay so the dashes read on blue and orange
+    geom_segment(data = edges, aes(x = x, xend = x, y = 1, yend = n_rows + 1),
+                 colour = "white", linewidth = 0.7) +
+    geom_segment(data = edges,
+                 aes(x = x, xend = x, y = 1, yend = n_rows + 1, linetype = QTL_LABEL),
+                 colour = "black", linewidth = 0.35) +
+    # bar above the top row spanning the region, triangle at the G' peak
+    geom_rect(data = reg,
+              aes(xmin = start, xmax = end, ymin = n_rows + 1 + 0.14, ymax = n_rows + 1 + 0.26),
+              fill = "grey25") +
+    geom_point(data = reg,
+               aes(x = posMaxGprime, y = n_rows + 1 + 0.20, shape = "G' peak"),
+               size = 1.8, fill = "white", colour = "black", stroke = 0.4) +
+    scale_linetype_manual(values = setNames("dashed", QTL_LABEL), name = NULL) +
+    scale_shape_manual(values = c("G' peak" = 25), name = NULL) +
     geno_fill +
     scale_x_continuous(labels = \(x) x / 1e6, expand = c(0, 0)) +
-    scale_y_continuous(limits = c(1, length(line_order) + 1), expand = c(0, 0)) +
+    scale_y_continuous(limits = c(1, n_rows + 1 + QTL_ROW), expand = c(0, 0)) +
     labs(x = paste0("Chr ", ch, " position (Mb)"), y = NULL) +
     my_plot_theme +
     theme(axis.text.y  = element_blank(),
           axis.ticks.y = element_blank(),
+          panel.grid   = element_blank(),
           plot.margin  = margin(t = 5, r = if (last) 5 else 1.5, b = 5, l = 1.5))
 }
 
@@ -239,44 +314,52 @@ embryo_p <- embryo_p + theme(plot.margin = margin(t = 5, r = 2, b = 5, l = 14))
 gravid_p <- gravid_p + theme(plot.margin = margin(t = 5, r = 2, b = 5, l = 2))
 
 panel_e_raw <- wrap_plots(c(list(embryo_p, gravid_p), geno_plots), nrow = 1) +
-  plot_layout(widths = c(1, 1, geno_width), guides = "collect") &
+  plot_layout(widths = c(1, 1, geno_width), guides = "collect") +
+  # pathogen named above panel E; t = 12 drops the title to the level of the "E" tag,
+  # l = 14 starts it at the left edge of the first panel
+  plot_annotation(title = TITLE_RILS,
+                  theme = theme(plot.title = element_text(size = 8, face = "plain",
+                                                          margin = margin(t = 12, l = 14, b = 2)))) &
   theme(legend.position = "bottom", legend.box = "horizontal")
 
 # wrap as one element so it gets a single tag ("E"), placed beside the
 # top-left of the panels as in Figure 5
 panel_e <- wrap_elements(full = panel_e_raw) +
   theme(
-    plot.margin = margin(t = 14, r = 5, b = 5, l = 5),
+    plot.margin = margin(t = 2, r = 5, b = 5, l = 5),   # the title row provides the top space
     plot.tag    = element_text(size = 10, face = "plain")
   )
 
 # ==============================================================================
 # 3. Patchwork Assembly
 # ==============================================================================
-# Layout design: 'EE' makes the final plot span the bottom row.
-layout_design <- "
-  AB
-  CD
-  EE
+# One column per strain: A (G') sits on B (Delta SNP-index) for JU2610; C on D for ED3005.
+# The interval / QTL legends are identical across panels, so they are drawn once under A-D.
+layout_abcd <- "
+  AC
+  BD
 "
+panels_abcd <- wrap_plots(A = p3a, B = p3b, C = p3c, D = p3d, design = layout_abcd) +
+  plot_layout(guides = "collect") &
+  theme(legend.position = "bottom", legend.box = "horizontal",
+        legend.margin = margin(t = 0, b = 0))
 
-final_figure_3 <- p3a + p3b + p3c + p3d + panel_e +
-  plot_layout(design = layout_design, heights = c(1, 1, 1.3)) +
+final_figure_3 <- panels_abcd / panel_e +
+  plot_layout(heights = c(FIG3_HEIGHT_ABCD, FIG3_HEIGHT_E)) +   # panel E compressed vertically
   plot_annotation(tag_levels = 'A') &
   theme(
     plot.tag = element_text(size = 10, face = "plain"),
-    plot.tag.position = "topleft",
-    legend.position = "bottom",
-    legend.box = "horizontal"
+    plot.tag.position = "topleft"
   )
 
 # Export
-ggsave("Figure_3_Final.pdf",
-       plot = final_figure_3,
-       width = 180,
-       height = 220,
-       units = "mm",
-       device = cairo_pdf)
+#ggsave("Figure_3_Final.pdf",
+#       plot = final_figure_3,
+#       width = 180,
+#       height = FIG3_HEIGHT_MM,
+#       units = "mm",
+#       device = cairo_pdf)
+save_figure(final_figure_3, "Figure_3_Final.pdf", rows = 3)
 
 # ==============================================================================
 # 4. QTL Table Export
