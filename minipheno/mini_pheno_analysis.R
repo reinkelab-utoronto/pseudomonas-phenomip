@@ -1,3 +1,8 @@
+# [v3] Exploratory outputs that are not in any manuscript figure are commented out (lines starting
+# with "#v3# "): per-strain growth-curve PDFs, the replicate-correlation and violin PDFs, and
+# miniPheno_output.xlsx. Still produced: auc_merged_data and regression_merged_data (Supp. Fig. S4)
+# and minipheno_auc.csv / minipheno_regression.csv (Figure 1E and Supp. Fig. S5).
+
 library(plyr)
 library(data.table)
 library(dplyr)
@@ -145,31 +150,31 @@ custom_color_palette <- c(
 )
 
 
-output_folder <- "minipheno_growth_curves"
-dir.create(output_folder, showWarnings = FALSE)
-# Define a custom set of shapes for your replicates
-custom_shapes <- c(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
+#v3# output_folder <- "minipheno_growth_curves"
+#v3# dir.create(output_folder, showWarnings = FALSE)
+#v3# # Define a custom set of shapes for your replicates
+#v3# custom_shapes <- c(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
 
-for (i in 1:length(ab$strain.name)) {
-  each_strain <- ab$strain.name[i]
-  each_strain_plot <- abundance_df %>%
-    filter(strain == each_strain)
+#v3# for (i in 1:length(ab$strain.name)) {
+#v3#   each_strain <- ab$strain.name[i]
+#v3#   each_strain_plot <- abundance_df %>%
+#v3#     filter(strain == each_strain)
   
-  growth_curve <- ggplot(each_strain_plot, aes(x = generation, y = abundance, group = replicate, 
-                                               color = condition, shape = replicate)) +
-    geom_point() +
-    geom_line()+
-    scale_shape_manual(values = custom_shapes) +
-    scale_color_manual(values = custom_color_palette) + 
-    labs(title = paste(each_strain, "growth curve", sep = " "))
+#v3#   growth_curve <- ggplot(each_strain_plot, aes(x = generation, y = abundance, group = replicate, 
+#v3#                                                color = condition, shape = replicate)) +
+#v3#     geom_point() +
+#v3#     geom_line()+
+#v3#     scale_shape_manual(values = custom_shapes) +
+#v3#     scale_color_manual(values = custom_color_palette) + 
+#v3#     labs(title = paste(each_strain, "growth curve", sep = " "))
   
-  plot_name <- paste(output_folder, "/", each_strain, "_growth_curve.pdf", sep = "")
+#v3#   plot_name <- paste(output_folder, "/", each_strain, "_growth_curve.pdf", sep = "")
   
-  ggsave(plot_name, 
-         plot =growth_curve, units = 'mm', 
-         width = 297, height = 210)
+#v3#   ggsave(plot_name, 
+#v3#          plot =growth_curve, units = 'mm', 
+#v3#          width = 297, height = 210)
   
-}
+#v3# }
 
 
 
@@ -258,60 +263,60 @@ if (identical(auc_merged_data$condition, auc_merged_data$condition.2)) {
   print("condition not okay after merge!")
 }
 
-total_correlation_df <- data.frame()
+#v3# total_correlation_df <- data.frame()
 auc_merged_data$method <- rep("AUC z-score", nrow(auc_merged_data))
-total_correlation_df <- rbind(total_correlation_df, auc_merged_data)
+#v3# total_correlation_df <- rbind(total_correlation_df, auc_merged_data)
 
-# Compute R^2 values for each condition
-auc_r2_data <- auc_merged_data %>%
-  group_by(condition) %>%
-  summarize(r2 = summary(lm(z_R2 ~ z_R1))$r.squared) %>%
-  mutate(label = paste0("R² = ", round(r2, 3)))
-
-
-# Create a correlation plot faceted by condition
-auc_correlation_p <- ggplot(auc_merged_data, aes(x = z_R1, y = z_R2)) +
-  geom_point() +
-  geom_smooth(method = "lm", se = FALSE, color = "blue", fullrange = TRUE, size = 0.2) + # Regression line with full range
-  facet_wrap(~ condition) +
-  labs(
-    x = "Z-score (Replicate 1)",
-    y = "Z-score (Replicate 2)",
-    title = "Comparison of Z-scores calculated from AUC between Replicates (PhenoMIP 6.0)") +
-  # Add R² labels
-  geom_text(data = auc_r2_data, aes(x = Inf, y = -Inf, label = label),
-            inherit.aes = FALSE, hjust = 1.1, vjust = -0.5, size = 5, color = "red") +
-  theme(
-    axis.title = element_text(size = 16),   # Increase axis title font size
-    axis.text = element_text(size = 14),    # Increase axis text font size
-    strip.text = element_text(size = 15),   # Increase facet label font size
-    plot.title = element_text(size = 18, face = "bold"),  # Increase plot title size
-    plot.subtitle = element_text(size = 16) # Increase subtitle size
-  )
-ggsave("mini_pheno_auc_correlation.pdf", plot =auc_correlation_p, units = 'mm', width = 297, height = 210)
+#v3# # Compute R^2 values for each condition
+#v3# auc_r2_data <- auc_merged_data %>%
+#v3#   group_by(condition) %>%
+#v3#   summarize(r2 = summary(lm(z_R2 ~ z_R1))$r.squared) %>%
+#v3#   mutate(label = paste0("R² = ", round(r2, 3)))
 
 
+#v3# # Create a correlation plot faceted by condition
+#v3# auc_correlation_p <- ggplot(auc_merged_data, aes(x = z_R1, y = z_R2)) +
+#v3#   geom_point() +
+#v3#   geom_smooth(method = "lm", se = FALSE, color = "blue", fullrange = TRUE, size = 0.2) + # Regression line with full range
+#v3#   facet_wrap(~ condition) +
+#v3#   labs(
+#v3#     x = "Z-score (Replicate 1)",
+#v3#     y = "Z-score (Replicate 2)",
+#v3#     title = "Comparison of Z-scores calculated from AUC between Replicates (PhenoMIP 6.0)") +
+#v3#   # Add R² labels
+#v3#   geom_text(data = auc_r2_data, aes(x = Inf, y = -Inf, label = label),
+#v3#             inherit.aes = FALSE, hjust = 1.1, vjust = -0.5, size = 5, color = "red") +
+#v3#   theme(
+#v3#     axis.title = element_text(size = 16),   # Increase axis title font size
+#v3#     axis.text = element_text(size = 14),    # Increase axis text font size
+#v3#     strip.text = element_text(size = 15),   # Increase facet label font size
+#v3#     plot.title = element_text(size = 18, face = "bold"),  # Increase plot title size
+#v3#     plot.subtitle = element_text(size = 16) # Increase subtitle size
+#v3#   )
+#v3# ggsave("mini_pheno_auc_correlation.pdf", plot =auc_correlation_p, units = 'mm', width = 297, height = 210)
 
-#AUC violin
-mo_data <- auc_df[auc_df$condition == "MO", ]
 
 
-auc_violin_p <- ggplot(mo_data, aes(x = strain, y = z_score)) +
-  geom_violin(fill = "lightblue") +
-  geom_jitter(data = auc_df, aes(x = strain, y = z_score, 
-                                 color = condition), 
-              width = 0.15, size = 2) +
-  labs(x = "Strain", y = "Z-Score",
-       title = "mini-PhenoMIP Violin Plot") +
-  scale_color_manual(values = custom_color_palette)+
-  theme(legend.position = "bottom",
-        legend.text = element_text(size = 14),
-        legend.title=element_text(size=14, face = "bold"),
-        axis.text.x = element_text(angle = 90, hjust = 1),
-        axis.text=element_text(size=12),
-        axis.title=element_text(size=14,face="bold"))
+#v3# #AUC violin
+#v3# mo_data <- auc_df[auc_df$condition == "MO", ]
 
-ggsave("mini_pheno_auc_violin.pdf", plot =auc_violin_p, units = 'mm', width = 297, height = 210)
+
+#v3# auc_violin_p <- ggplot(mo_data, aes(x = strain, y = z_score)) +
+#v3#   geom_violin(fill = "lightblue") +
+#v3#   geom_jitter(data = auc_df, aes(x = strain, y = z_score, 
+#v3#                                  color = condition), 
+#v3#               width = 0.15, size = 2) +
+#v3#   labs(x = "Strain", y = "Z-Score",
+#v3#        title = "mini-PhenoMIP Violin Plot") +
+#v3#   scale_color_manual(values = custom_color_palette)+
+#v3#   theme(legend.position = "bottom",
+#v3#         legend.text = element_text(size = 14),
+#v3#         legend.title=element_text(size=14, face = "bold"),
+#v3#         axis.text.x = element_text(angle = 90, hjust = 1),
+#v3#         axis.text=element_text(size=12),
+#v3#         axis.title=element_text(size=14,face="bold"))
+
+#v3# ggsave("mini_pheno_auc_violin.pdf", plot =auc_violin_p, units = 'mm', width = 297, height = 210)
 
 
 
@@ -440,122 +445,122 @@ if (identical(regression_merged_data$condition, regression_merged_data$condition
 
 regression_merged_data$method <- rep("regression z-score", nrow(regression_merged_data))
 
-# Compute R^2 values for each condition
-regression_r2_data <- regression_merged_data %>%
-  group_by(condition) %>%
-  summarize(r2 = summary(lm(z_R2 ~ z_R1))$r.squared) %>%
-  mutate(label = paste0("R² = ", round(r2, 3)))
+#v3# # Compute R^2 values for each condition
+#v3# regression_r2_data <- regression_merged_data %>%
+#v3#   group_by(condition) %>%
+#v3#   summarize(r2 = summary(lm(z_R2 ~ z_R1))$r.squared) %>%
+#v3#   mutate(label = paste0("R² = ", round(r2, 3)))
 
-#weird_PA <- regression_merged_data[regression_merged_data$condition == "PA",] %>%
-#  summarize(r2 = summary(lm(z_R2 ~ z_R1))$r.squared) %>%
-#  mutate(label = paste0("R² = ", round(r2, 3)))
-#
-#weird_PV <- regression_merged_data[regression_merged_data$condition == "PV",] %>%
-#  summarize(r2 = summary(lm(z_R2 ~ z_R1))$r.squared) %>%
-#  mutate(label = paste0("R² = ", round(r2, 3)))
-
-
-
-
-# Create a correlation plot faceted by condition
-regression_correlation_p <- ggplot(regression_merged_data, aes(x = z_R1, y = z_R2)) +
-  geom_point() +
-  geom_smooth(method = "lm", se = FALSE, color = "blue", fullrange = TRUE, size = 0.5) + # Regression line with full range
-  facet_wrap(~ condition) +
-  labs(
-    x = "Z-score (Replicate 1)",
-    y = "Z-score (Replicate 2)",
-    title = "Comparison of Z-scores calculated from regression slope between Replicates") +
-  # Add R² labels
-  geom_text(data = regression_r2_data, aes(x = Inf, y = -Inf, label = label),
-            inherit.aes = FALSE, hjust = 1.1, vjust = -0.5, size = 5, color = "red") +
-  theme(
-    axis.title = element_text(size = 16),   # Increase axis title font size
-    axis.text = element_text(size = 14),    # Increase axis text font size
-    strip.text = element_text(size = 15),   # Increase facet label font size
-    plot.title = element_text(size = 18, face = "bold"),  # Increase plot title size
-    plot.subtitle = element_text(size = 16) # Increase subtitle size
-  )
-ggsave("mini_pheno_regression_correlation.pdf", plot =regression_correlation_p, units = 'mm', width = 297, height = 210)
-
-
-mo_data_regression <- regression_df[regression_df$condition == "MO", ]
-
-regression_violin_p <- ggplot(mo_data_regression, aes(x = strain, y = z_score)) +
-  geom_violin(fill = "lightblue") +
-  geom_jitter(data = regression_df, aes(x = strain, y = z_score, 
-                                        color = condition), 
-              width = 0.15, size = 2) +
-  labs(x = "Strain", y = "Z-Score") +
-  scale_color_manual(values = custom_color_palette)+
-  theme(legend.position = "bottom",
-        axis.text.x = element_text(angle = 90, hjust = 1))
-
-ggsave("mini_pheno_regression_vioin.pdf", plot =regression_violin_p, units = 'mm', width = 297, height = 210)
+#v3# #weird_PA <- regression_merged_data[regression_merged_data$condition == "PA",] %>%
+#v3# #  summarize(r2 = summary(lm(z_R2 ~ z_R1))$r.squared) %>%
+#v3# #  mutate(label = paste0("R² = ", round(r2, 3)))
+#v3# #
+#v3# #weird_PV <- regression_merged_data[regression_merged_data$condition == "PV",] %>%
+#v3# #  summarize(r2 = summary(lm(z_R2 ~ z_R1))$r.squared) %>%
+#v3# #  mutate(label = paste0("R² = ", round(r2, 3)))
 
 
 
 
-for (i in 1:length(strain_list)) {
-  each_strain <- strain_list[i]
-  each_strain_abundance <- abundance_df %>%
-    filter(strain == each_strain)
-  each_strain_regression <- regression_df %>%
-    filter(strain == each_strain)
+#v3# # Create a correlation plot faceted by condition
+#v3# regression_correlation_p <- ggplot(regression_merged_data, aes(x = z_R1, y = z_R2)) +
+#v3#   geom_point() +
+#v3#   geom_smooth(method = "lm", se = FALSE, color = "blue", fullrange = TRUE, size = 0.5) + # Regression line with full range
+#v3#   facet_wrap(~ condition) +
+#v3#   labs(
+#v3#     x = "Z-score (Replicate 1)",
+#v3#     y = "Z-score (Replicate 2)",
+#v3#     title = "Comparison of Z-scores calculated from regression slope between Replicates") +
+#v3#   # Add R² labels
+#v3#   geom_text(data = regression_r2_data, aes(x = Inf, y = -Inf, label = label),
+#v3#             inherit.aes = FALSE, hjust = 1.1, vjust = -0.5, size = 5, color = "red") +
+#v3#   theme(
+#v3#     axis.title = element_text(size = 16),   # Increase axis title font size
+#v3#     axis.text = element_text(size = 14),    # Increase axis text font size
+#v3#     strip.text = element_text(size = 15),   # Increase facet label font size
+#v3#     plot.title = element_text(size = 18, face = "bold"),  # Increase plot title size
+#v3#     plot.subtitle = element_text(size = 16) # Increase subtitle size
+#v3#   )
+#v3# ggsave("mini_pheno_regression_correlation.pdf", plot =regression_correlation_p, units = 'mm', width = 297, height = 210)
+
+
+#v3# mo_data_regression <- regression_df[regression_df$condition == "MO", ]
+
+#v3# regression_violin_p <- ggplot(mo_data_regression, aes(x = strain, y = z_score)) +
+#v3#   geom_violin(fill = "lightblue") +
+#v3#   geom_jitter(data = regression_df, aes(x = strain, y = z_score, 
+#v3#                                         color = condition), 
+#v3#               width = 0.15, size = 2) +
+#v3#   labs(x = "Strain", y = "Z-Score") +
+#v3#   scale_color_manual(values = custom_color_palette)+
+#v3#   theme(legend.position = "bottom",
+#v3#         axis.text.x = element_text(angle = 90, hjust = 1))
+
+#v3# ggsave("mini_pheno_regression_vioin.pdf", plot =regression_violin_p, units = 'mm', width = 297, height = 210)
+
+
+
+
+#v3# for (i in 1:length(strain_list)) {
+#v3#   each_strain <- strain_list[i]
+#v3#   each_strain_abundance <- abundance_df %>%
+#v3#     filter(strain == each_strain)
+#v3#   each_strain_regression <- regression_df %>%
+#v3#     filter(strain == each_strain)
   
   
-  # Create a dataframe for fitted lines
-  fitted_lines <- each_strain_regression %>%
-    group_by(strain, replicate, condition) %>%
-    do({
-      data.frame(
-        generation = seq(min(each_strain_abundance$generation), max(each_strain_abundance$generation), by = 1),
-        abundance = .$slope * seq(min(each_strain_abundance$generation), max(each_strain_abundance$generation), by = 1) + .$intercept
-      )
-    }) %>%
-    ungroup()
+#v3#   # Create a dataframe for fitted lines
+#v3#   fitted_lines <- each_strain_regression %>%
+#v3#     group_by(strain, replicate, condition) %>%
+#v3#     do({
+#v3#       data.frame(
+#v3#         generation = seq(min(each_strain_abundance$generation), max(each_strain_abundance$generation), by = 1),
+#v3#         abundance = .$slope * seq(min(each_strain_abundance$generation), max(each_strain_abundance$generation), by = 1) + .$intercept
+#v3#       )
+#v3#     }) %>%
+#v3#     ungroup()
   
   
-  # Plot the data
-  regression_growth_curve <- ggplot(each_strain_abundance, aes(x = generation, y = abundance, group = replicate, color = condition, shape= replicate)) +
-    geom_point() +  # Scatter plot for abundance points
-    geom_line(data = fitted_lines, aes(x = generation, y = abundance, group = replicate)) +  # Overlay regression lines
-    scale_shape_manual(values = custom_shapes) +
-    scale_color_manual(values = custom_color_palette) + 
-    labs(
-      x = "Generation",
-      y = "Abundance",
-      title = paste("Growth Curve of", each_strain, "with Linear Regression Lines"),
-      color = "Condition"
-    ) +
-    theme(
-#      axis.title = element_text(size = 14),
-#      axis.text = element_text(size = 12),
-#      legend.title = element_text(size = 12),
-#      legend.text = element_text(size = 10),
-      plot.title = element_text(size = 16, face = "bold")
-    )
+#v3#   # Plot the data
+#v3#   regression_growth_curve <- ggplot(each_strain_abundance, aes(x = generation, y = abundance, group = replicate, color = condition, shape= replicate)) +
+#v3#     geom_point() +  # Scatter plot for abundance points
+#v3#     geom_line(data = fitted_lines, aes(x = generation, y = abundance, group = replicate)) +  # Overlay regression lines
+#v3#     scale_shape_manual(values = custom_shapes) +
+#v3#     scale_color_manual(values = custom_color_palette) + 
+#v3#     labs(
+#v3#       x = "Generation",
+#v3#       y = "Abundance",
+#v3#       title = paste("Growth Curve of", each_strain, "with Linear Regression Lines"),
+#v3#       color = "Condition"
+#v3#     ) +
+#v3#     theme(
+#v3# #      axis.title = element_text(size = 14),
+#v3# #      axis.text = element_text(size = 12),
+#v3# #      legend.title = element_text(size = 12),
+#v3# #      legend.text = element_text(size = 10),
+#v3#       plot.title = element_text(size = 16, face = "bold")
+#v3#     )
   
-  dir.create("mini_pheno_regression_growth_curves", showWarnings = FALSE)
-  plot_name <- paste("mini_pheno_regression_growth_curves/", each_strain, "_regression_growth_curve.pdf", sep = "")
+#v3#   dir.create("mini_pheno_regression_growth_curves", showWarnings = FALSE)
+#v3#   plot_name <- paste("mini_pheno_regression_growth_curves/", each_strain, "_regression_growth_curve.pdf", sep = "")
   
-  ggsave(plot_name, 
-         plot =regression_growth_curve, units = 'mm', 
-         width = 297, height = 210)
+#v3#   ggsave(plot_name, 
+#v3#          plot =regression_growth_curve, units = 'mm', 
+#v3#          width = 297, height = 210)
   
-}
+#v3# }
 
-library(writexl)
+#v3# library(writexl)
 
-write_xlsx(
-  list(
-    "AUC" = auc_df,
-    "average_AUC" = auc_merged_data,
-    "Regression" = regression_df,
-    "average_regression" = regression_merged_data
-  ),
-  path = "miniPheno_output.xlsx"
-)
+#v3# write_xlsx(
+#v3#   list(
+#v3#     "AUC" = auc_df,
+#v3#     "average_AUC" = auc_merged_data,
+#v3#     "Regression" = regression_df,
+#v3#     "average_regression" = regression_merged_data
+#v3#   ),
+#v3#   path = "miniPheno_output.xlsx"
+#v3# )
 
 write.csv(auc_df, "minipheno_auc.csv", row.names = F)
 write.csv(regression_df, "minipheno_regression.csv", row.names = F)
