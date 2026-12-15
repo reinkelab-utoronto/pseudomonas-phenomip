@@ -19,9 +19,74 @@ cond_labels <- parse(text = c(
 scale_condition_shape <- scale_shape_manual(values = cond_shapes, breaks = names(cond_shapes),
                                             labels = cond_labels, name = "Condition")
 
-# Figure 1a - World Map
-# Smaller dots so nearby strains don't overlap; grey land with white borders so the dots stand out;
-# coord_quickmap keeps the map's proportions (coord_cartesian let it stretch to the panel shape).
+# Facet strips for panels D and E. The stored value stays "regression", because
+# supp_fig3/6/7 read total_correlation_df after this script runs; only the label
+# shown changes, matching supp_fig9_reordered.R.
+metric_labeller <- ggplot2::as_labeller(c(AUC = "AUC", regression = "Slope"))
+
+# Figure 1a - World Map, with a zoomed inset over Europe
+# The European isolates sit on top of one another at world scale, so the same points are
+# redrawn, much larger, in an inset below the map.
+#
+# coord_quickmap fixes the map at roughly 3:1, while panel A's slot is about 1.5:1, so the
+# map letterboxes and leaves a white band above and below it. inset_layout = "below" puts
+# the inset in that band, which is otherwise wasted; "inmap" is the older version that
+# drops it into the empty South Pacific inside the map itself.
+#
+# ---- inset settings -----------------------------------------------------------
+inset_layout <- "below"        # "below" (uses the white space) or "inmap"
+eu_xlim      <- c(-12, 22)     # longitude range the inset shows
+eu_ylim      <- c(36, 58)      # latitude range the inset shows
+inset_width  <- 0.55           # "below": inset width as a fraction of the panel
+inset_height <- 0.85           # "below": inset height relative to the map above it
+inset_box    <- list(xmin = -180, xmax = -100, ymin = -50, ymax = 5)   # "inmap" only
+inset_point  <- 1.3            # point size inside the inset
+show_zoom_lines <- TRUE        # leader lines joining the box on the map to the inset
+
+# Leader lines, in fractions of panel A: (0,0) is its bottom-left, (1,1) its top-right.
+# Two lines, drawn from the corners of the box on the world map to the matching corners of
+# the inset. They are tangents of the two rectangles, so they never cross. The numbers are
+# measured off a render, so nudge them if you change inset_width, inset_height or eu_*.
+zoom_lines <- data.frame(
+  x    = c(0.462, 0.539),   # on the world map: box top-left x,  box bottom-right x
+  y    = c(0.919, 0.845),   #                   box top-left y,  box bottom-right y
+  xend = c(0.165, 0.411),   # on the inset:     top-left x,      bottom-right x
+  yend = c(0.551, 0.204)    #                   top-left y,      bottom-right y
+)
+# -------------------------------------------------------------------------------
+
+in_eu <- with(joint_coordinates_divergence,
+              !is.na(longitude) & !is.na(latitude) &
+              longitude >= eu_xlim[1] & longitude <= eu_xlim[2] &
+              latitude  >= eu_ylim[1] & latitude  <= eu_ylim[2])
+near_eu <- with(joint_coordinates_divergence,
+                !is.na(longitude) & !is.na(latitude) &
+                longitude > -32 & longitude < 45 & latitude > 25 & latitude < 72)
+message("Figure 1A inset: ", sum(in_eu), " of ", nrow(joint_coordinates_divergence),
+        " strains fall inside the Europe box.")
+if (any(near_eu & !in_eu))
+  message("  European-area strains left OUTSIDE the box (widen eu_xlim / eu_ylim to include them): ",
+          paste(sort(unique(joint_coordinates_divergence$strain[near_eu & !in_eu])), collapse = ", "))
+
+# Hollow points with a white rim: where two strains still overlap you see two rings rather
+# than one blob, and the positions stay true (no jitter).
+europe_inset <- ggplot() +
+  geom_polygon(data = world_map,
+               aes(x = long, y = lat, group = group),
+               fill = "grey90", colour = "white", linewidth = 0.25) +
+  geom_point(data = joint_coordinates_divergence,
+             aes(x = longitude, y = latitude, fill = pool),
+             shape = 21, size = inset_point, stroke = 0.25, colour = "white", alpha = 0.95) +
+  scale_fill_manual(values = pool_colors, guide = "none") +
+  coord_quickmap(xlim = eu_xlim, ylim = eu_ylim, expand = FALSE) +
+  theme_void(base_size = 8) +
+  # The border goes on the PANEL, not plot.background: coord_quickmap shrinks the panel to
+  # the map's aspect ratio inside its cell, so a panel border hugs the map, while a plot
+  # background rect would box in the empty cell around it (and swallow the legend).
+  theme(panel.border = element_rect(fill = NA, colour = "grey30", linewidth = 0.4),
+        plot.background = element_rect(fill = "white", colour = NA),
+        plot.margin = margin(1, 1, 1, 1))
+
 map <- ggplot() +
   geom_polygon(data = world_map,
                aes(x = long, y = lat, group = group),
@@ -32,18 +97,63 @@ map <- ggplot() +
              aes(x = longitude, y = latitude, colour = pool),
              size = 0.7,
              alpha = 0.9) +
+  # the region the inset magnifies
+  annotate("rect", xmin = eu_xlim[1], xmax = eu_xlim[2], ymin = eu_ylim[1], ymax = eu_ylim[2],
+           fill = NA, colour = "grey30", linewidth = 0.3) +
   scale_colour_manual(values = pool_colors, name = "Pool") +
   guides(colour = guide_legend(override.aes = list(size = 2, alpha = 1))) +   # legend dots stay readable
   coord_quickmap(xlim = c(-180, 190), ylim = c(-50, 72), expand = FALSE) +
-  theme_void(base_size = 8) +                 
+  theme_void(base_size = 8) +
   theme(
-    legend.position = "bottom",               
+    legend.position = "bottom",
     legend.title = element_text(size = 8),
     legend.text = element_text(size = 6)
   )
 
+if (inset_layout == "inmap") {
+  map <- map +
+    annotate("segment", x = eu_xlim[1], y = eu_ylim[1],
+             xend = inset_box$xmax, yend = inset_box$ymax,
+             colour = "grey30", linewidth = 0.2, linetype = "22") +
+    annotation_custom(ggplotGrob(europe_inset),
+                      xmin = inset_box$xmin, xmax = inset_box$xmax,
+                      ymin = inset_box$ymin, ymax = inset_box$ymax)
+  panel_1a <- map
+} else {
+  # Map on top, inset in the white band below it, one shared legend at the foot.
+  # wrap_elements() makes the pair behave as a single plot, so the A-E tags in the
+  # outer layout are unaffected.
+  spacer_w <- max(0.01, 1 - inset_width)
+  panel_1a_core <- (map + europe_inset + patchwork::plot_spacer() +
+                      patchwork::plot_layout(design = "AA\nB#",
+                                             heights = c(1, inset_height),
+                                             widths  = c(inset_width, spacer_w),
+                                             guides  = "collect")) &
+    theme(legend.position = "bottom")
+
+  # The lines are drawn with grid straight onto the composed panel, in npc units
+  # ((0,0) bottom-left, (1,1) top-right of panel A). inset_element() cannot be used here:
+  # added to a patchwork it attaches to the LAST plot in the composition, which is the
+  # plot_spacer(), so the lines silently vanish.
+  if (show_zoom_lines) {
+    panel_1a <- patchwork::wrap_elements(full = grid::grobTree(
+      patchwork::patchworkGrob(panel_1a_core),
+      grid::segmentsGrob(x0 = zoom_lines$x,    y0 = zoom_lines$y,
+                         x1 = zoom_lines$xend, y1 = zoom_lines$yend,
+                         default.units = "npc",
+                         gp = grid::gpar(col = "grey30", lwd = 0.85))
+    ))
+  } else {
+    panel_1a <- patchwork::wrap_elements(full = panel_1a_core)
+  }
+}
+
+# joint_coordinates_divergence stacks the AUC and regression tables (worldmapv2.R),
+# so every strain appears once per metric. The location of a strain is the same in
+# both, so distinct() gives one row per strain for S1 Table.
 coords <- joint_coordinates_divergence %>%
-  dplyr::select(strain, pool, longitude, latitude, origin)
+  dplyr::select(strain, pool, longitude, latitude, origin) %>%
+  dplyr::distinct()
 
 #addWorksheet(supp_data, "Table S2 (Figure 1A)")
 #writeData(supp_data, "Table S2 (Figure 1A)", coords)
@@ -60,6 +170,10 @@ bac_species_tree$tip.label <- gsub("_", " ", bac_species_tree$tip.label)
 
 # 2. Change "Psuedomonas" to "P." to save space
 bac_species_tree$tip.label <- gsub("Psuedomonas", "P.", bac_species_tree$tip.label)
+
+# Newick for S2 Table, taken BEFORE the tip labels are turned into plotmath
+# expressions below; otherwise the published tree carries the plotting code.
+tree_df <- data.frame(newick = write.tree(bac_species_tree, file = ""))
 
 # 3. Format the labels into plotmath syntax to italicize Genus/abbr. and species
 bac_species_tree$tip.label <- gsub("^(\\S+)\\s+(\\S+)\\s+(.*)$", "italic('\\1 \\2')~'\\3'", bac_species_tree$tip.label)
@@ -84,9 +198,7 @@ panel_1b_species_tree_wrapped <- wrap_elements(panel_1b_species_tree) +
 #addWorksheet(supp_data, "Table S2 (Figure 1A)")
 #writeData(supp_data, "Table S2 (Figure 1A)", coords)
 
-newick <- write.tree(bac_species_tree, file = "")
-
-tree_df <- data.frame(newick = newick)
+# tree_df was written above, from the un-relabelled tree.
 
 # Figure 1d - Correlation 
 total_correlation_df$method[total_correlation_df$method == "regression z-score"] <- "regression"
@@ -110,7 +222,7 @@ total_correlation_p_overall <- ggplot(
   scale_condition_shape +                          # full pathogen names, shapes shared with panel E
   guides(shape = "none") +                         # shown once, centred below D and E (see assembly)
   geom_point() +
-  facet_grid(~method) +
+  facet_grid(~method, labeller = metric_labeller) +
   geom_smooth(
     data = fig1d_df,
     aes(x = z_R1, y = z_R2),
@@ -183,8 +295,8 @@ df_auc <- env_auc$plot_df %>% mutate(Metric = "AUC")
 df_reg <- env_reg$plot_df %>% mutate(Metric = "regression")
 combined_plot_df <- bind_rows(df_auc, df_reg)
 combined_df <- combined_plot_df
-colnames(combined_df) <- c("strain", "condition", "phenoMIP standardised difference",
-                           "mini-phenoMIP standardised difference", "Metric")
+colnames(combined_df) <- c("strain", "condition", "PhenoMIP standardised difference",
+                           "mini-PhenoMIP standardised difference", "Metric")
 
 # 3. Extract Labels
 label_df <- data.frame(
@@ -203,10 +315,10 @@ fig_1e <- ggplot(combined_plot_df, aes(x = pheno6_z, y = mini_z)) +
             hjust = 1.1,
             vjust = -0.15,
             size = 8 / .pt) +
-  facet_wrap(~ Metric) +
+  facet_wrap(~ Metric, labeller = metric_labeller) +
   scale_x_continuous(expand = expansion(mult = 0.05)) +
   labs(x = "PhenoMIP mean standardised difference",
-       y = "Mini-phenoMIP mean standardised difference", colour = "Strain") +  theme_bw(base_size = 8) +
+       y = "Mini-PhenoMIP mean standardised difference", colour = "Strain") +  theme_bw(base_size = 8) +
   theme(
     legend.position = "bottom",
     legend.key.size = unit(3, "mm"),          
@@ -246,12 +358,12 @@ stats_s5_by_condition <- dplyr::bind_rows(
 
 normality_df_1e <- combined_df %>%
   dplyr::group_by(Metric) %>%
-  dplyr::mutate(residual = resid(lm(`mini-phenoMIP standardised difference` ~
-                                      `phenoMIP standardised difference`,
+  dplyr::mutate(residual = resid(lm(`mini-PhenoMIP standardised difference` ~
+                                      `PhenoMIP standardised difference`,
                                     na.action = na.exclude))) %>%
   dplyr::ungroup() %>%
-  tidyr::pivot_longer(c(`phenoMIP standardised difference`,
-                        `mini-phenoMIP standardised difference`, residual),
+  tidyr::pivot_longer(c(`PhenoMIP standardised difference`,
+                        `mini-PhenoMIP standardised difference`, residual),
                       names_to = "variable", values_to = "value") %>%
   dplyr::group_by(Metric, variable) %>%
   dplyr::summarize(
@@ -282,12 +394,23 @@ condition_legend <- wrap_elements(full = legend_grob$grobs[[which(keep)[1]]]) +
   theme(plot.margin = margin(t = -8, r = 0, b = 0, l = 0))   # negative top margin = closer to D and E
 # --- Patchwork Assembly ---
 
-# 1. Create a true empty plot so patchwork recognizes it and assigns the "C" tag
-biorender_placeholder <- ggplot() + theme_void(base_size = 8)
+# 1. Panel C: the BioRender schematic, read from figures/Figure_1C.png.
+#    wrap_elements() makes the image a patchwork panel, so it is tagged "C" like the others.
+#    The image keeps its own proportions (rasterGrob with no width/height set) and is centred
+#    in the panel area of row 2. To change the schematic, replace the PNG and rerun.
+schematic_file <- file.path("figures", "Figure_1C.png")
+if (!file.exists(schematic_file))
+  stop("Panel 1C schematic not found: ", schematic_file,
+       " (run from the project folder; the PNG is in figures/)")
+if (!requireNamespace("png", quietly = TRUE))
+  stop("Package 'png' is needed to read the panel 1C schematic: install.packages(\"png\")")
+panel_1c_schematic <- wrap_elements(
+  panel = grid::rasterGrob(png::readPNG(schematic_file), interpolate = TRUE)
+)
 
 # 2. Layout for 3 rows:
-# Row 1: A (Map) and B (Species Tree) split the columns
-# Row 2: C (BioRender Spacer) spans both columns
+# Row 1: A (Map, with the Europe inset) and B (Species Tree) split the columns
+# Row 2: C (BioRender schematic) spans both columns
 # Row 3: D (Correlation 1) and E (Correlation 2) split the columns
 # Row 4: F, the shared condition legend, centred across both columns
 layout_design <- "
@@ -298,7 +421,7 @@ layout_design <- "
 "
 
 # 3. Assembly
-final_figure <- map + panel_1b_species_tree_wrapped + biorender_placeholder + total_correlation_p_overall + fig_1e +
+final_figure <- panel_1a + panel_1b_species_tree_wrapped + panel_1c_schematic + total_correlation_p_overall + fig_1e +
   condition_legend +
   plot_layout(design = layout_design, heights = c(1, 1, 1, 0.04)) +   # last row: legend only
   plot_annotation(tag_levels = list(c("A", "B", "C", "D", "E", ""))) &   # "" = no letter for the legend

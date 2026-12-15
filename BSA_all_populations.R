@@ -208,7 +208,7 @@ run_part1 <- function(pop, d, design, outdir) {
     geom_smooth(se = FALSE) +
     facet_wrap(~chrom, scales = "free_x") +
     scale_color_manual(values = af_colors) +
-    labs(x = "Genomic Position (Mb)", y = "N2 Allele Frequency", color = "Sample",
+    labs(x = "Genomic position (Mb)", y = "N2 Allele Frequency", color = "Sample",
          title = "LOESS Smoothed Allele Frequency") +
     part1_theme
   save_part1(p, file.path(outdir, paste0(pop, "_allele_freq_loess.pdf")))
@@ -224,7 +224,7 @@ run_part1 <- function(pop, d, design, outdir) {
     geom_line(linewidth = 0.6, alpha = 0.8) +
     facet_wrap(~chrom, scales = "free_x") +
     scale_color_manual(values = af_colors) +
-    labs(x = "Genomic Position (Mb)", y = "N2 Allele Frequency", color = "Sample",
+    labs(x = "Genomic position (Mb)", y = "N2 Allele Frequency", color = "Sample",
          title = "Sliding Window Smoothed Allele Frequency") +
     part1_theme
   save_part1(p, file.path(outdir, paste0(pop, "_allele_freq_sliding_window.pdf")))
@@ -266,7 +266,7 @@ run_part1 <- function(pop, d, design, outdir) {
     p <- if (smooth) p + geom_smooth(se = FALSE) else p + geom_line(linewidth = 0.7)
     p + facet_wrap(~chrom, scales = "free_x") +
       scale_color_manual(values = pair_colors) +
-      labs(x = "Genomic Position (Mb)", y = ylab, color = "Replicate", title = title) +
+      labs(x = "Genomic position (Mb)", y = ylab, color = "Replicate", title = title) +
       part1_theme
   }
 

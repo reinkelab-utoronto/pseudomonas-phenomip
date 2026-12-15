@@ -25,7 +25,11 @@ chi2, fit = (LocoModel(g).scan(y) if model == "loco" else InbredModel(g, "grm/sp
 p = np.power(10.0, -chi2_to_log10p(chi2))
 nan = np.full(g.m, np.nan)
 
+# GCTA's Freq column is the allele frequency. Geno.p is already that frequency
+# (mean dosage / 2, lmm_fast.py line 36), so it is written as it stands: g.p * 2.0
+# wrote the mean dosage instead, and 04_analyze.py's min(AF1, 1 - AF1) then turned
+# a true MAF of 0.50 into 0.00, 0.363 into 0.274 and 0.059 into 0.118.
 pd.DataFrame({"Chr": g.chr, "SNP": g.snp, "bp": g.bp, "A1": nan, "A2": nan,
-              "Freq": g.p * 2.0, "b": nan, "se": nan, "p": p}
+              "Freq": g.p, "b": nan, "se": nan, "p": p}
              ).to_csv(f"{GCTA_OUT}/{trait}_{model}.gwa", sep="\t", index=False, na_rep="NA")
 print(f"  {trait} {model}: written by fallback_scan.py (model {fit.get('model_used', '?')})")

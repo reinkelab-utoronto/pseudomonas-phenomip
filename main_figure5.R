@@ -37,7 +37,7 @@ M395_gravid_file <- "m395_wild_isolates_gravid.csv"    # <-- EDIT path if needed
 # ---- Settings for panel C ----
 PARENT <- "JU2250"   # --B strain in vk hmm (gt = 2)
 DONOR  <- "JYIS8"    # --A strain in vk hmm (gt = 1)
-DONOR_LABEL <- "jyIs8"   # how the donor is labelled on the plot
+DONOR_LABEL <- "ERT54"   # how the donor is labelled on the plot
 
 # Phenotype files may call the donor "N2" (same strain as JYIS8 in sequencing)
 PHENO_ALIASES <- c(N2 = DONOR)
@@ -96,10 +96,21 @@ add_qtl_shading <- function(p, regions) {
 
 # A and B side by side (one strain only, so no column-per-strain stacking is needed)
 title_theme <- theme(plot.title = element_text(size = 8, face = "plain", hjust = 0))
+# QTLseqr's plotQTLStats() puts the axis title on the scale itself, with
+# scale_x_continuous(name = "Genomic Position (Mb)"). A scale's own name takes
+# precedence over labs(), so labs(x = ...) has no effect on these panels. Rename the
+# scale in place instead, which keeps QTLseqr's Mb breaks and formatting.
+if (!exists("rename_x_axis")) rename_x_axis <- function(p, label = "Genomic position (Mb)") {
+  for (s in p$scales$scales) if ("x" %in% s$aesthetics) s$name <- label
+  p
+}
+
 p5a <- add_qtl_shading(plotQTLStats(SNPset = ju2250_data, var = "Gprime", plotThreshold = TRUE, q = QTL_Q),
                        ju2250_regions) + my_plot_theme + ggtitle(TITLE_JU2250) + title_theme
 p5b <- add_qtl_shading(plotQTLStats(SNPset = ju2250_data, var = "deltaSNP", plotIntervals = TRUE),
                        ju2250_regions) + my_plot_theme + ggtitle(TITLE_JU2250) + title_theme
+p5a <- rename_x_axis(p5a)
+p5b <- rename_x_axis(p5b)
 
 # --- Panel C: Embryo + Gravid + Genotype ---
 
@@ -164,17 +175,22 @@ summary_df <- combined_long %>%
   group_by(measure, name) %>%
   summarise(mean = mean(value), sd = sd(value), n = n(), .groups = "drop")
 
-## --- Dunnett's test: every line vs the N2 control, run separately per measure ---
-## NOTE: keep "JYIS8" (not "jyIs8") in all logic below; it must match the
-## strain name used in the data for relevel()/joins to work.
-dunnett_result <- function(df, measure_name, control_strain) {
-  d <- df %>% filter(measure == measure_name) %>% droplevels()
-  d$name <- relevel(d$name, ref = control_strain)
-  test <- DunnettTest(value ~ name, data = d, control = control_strain)[[1]]
+## --- Binomial mixed model: every line vs the control, separately per measure ---
+## The model is fitted in binomial_model_panels.R (see binomial_model.R); here the
+## adjusted p-values are looked up, and the plotted means are checked against the
+## data the model used. NOTE: keep "JYIS8" in all logic below; it must match the
+## strain name used in the data for the joins to work.
+if (!exists("binomial_p")) source("binomial_model_panels.R")
+binomial_result <- function(df, measure_name, control_strain, figure, model_measure) {
+  d <- df %>%
+    filter(measure == measure_name, name != control_strain) %>%
+    group_by(name) %>%
+    summarise(mean = mean(value), .groups = "drop") %>%
+    mutate(name = as.character(name))
   tibble(
-    name    = sub(paste0("-", control_strain, "$"), "", rownames(test)),
+    name    = d$name,
     measure = measure_name,
-    p_adj   = test[, "pval"]
+    p_adj   = binomial_p(figure, model_measure, d$name, d$mean)
   )
 }
 
@@ -188,8 +204,8 @@ stars_from_p <- function(p) {
 }
 
 sig_donor <- bind_rows(
-  dunnett_result(combined_long, "Embryo", DONOR),
-  dunnett_result(combined_long, "Gravid", DONOR)
+  binomial_result(combined_long, "Embryo", DONOR, "Fig 5C", "normalised embryo number"),
+  binomial_result(combined_long, "Gravid", DONOR, "Fig 5C", "% gravid")
 ) %>% mutate(stars_donor = stars_from_p(p_adj)) %>% dplyr::select(measure, name, stars_donor)
 
 summary_df <- summary_df %>%
@@ -241,7 +257,7 @@ pheno_panel <- function(measure_name, x_label, y_labels_right = FALSE) {
   p
 }
 
-embryo_p <- pheno_panel("Embryo", "Average normalised embryo")
+embryo_p <- pheno_panel("Embryo", "Average normalised embryo number")
 gravid_p <- pheno_panel("Gravid", "% gravid", y_labels_right = TRUE)
 
 ## Genotype panels: one small plot per chromosome (no facet strips), each
@@ -324,7 +340,7 @@ panel_c <- wrap_elements(full = panel_c_raw) +
   )
 
 # --- Panels D/E: wild isolates on MYb395 (embryo, gravid) ---
-# Same style as Figure 6: replicate points, mean +/- SD, Dunnett vs N2,
+# Same style as Figure 6: replicate points, mean +/- SD, binomial mixed model vs N2,
 # brackets only for significant comparisons
 
 # Read one CSV (one column per strain) into long format; N2 (the control)
@@ -340,14 +356,17 @@ read_isolates <- function(file) {
 M395_embryo <- read_isolates(M395_embryo_file)
 M395_gravid <- read_isolates(M395_gravid_file)
 
-# Dunnett's test of every strain vs N2
-dunnett_vs_N2 <- function(d) {
-  test <- DunnettTest(value ~ strain, data = d, control = "N2")[[1]]
-  tibble(strain = sub("-N2$", "", rownames(test)),
-         diff   = test[, "diff"],
-         lwr_ci = test[, "lwr.ci"],
-         upr_ci = test[, "upr.ci"],
-         p_adj  = test[, "pval"]) %>%
+# Binomial mixed model of every strain vs N2 (fitted in binomial_model_panels.R).
+# The plotted means are checked against the data the model used.
+if (!exists("binomial_p")) source("binomial_model_panels.R")
+binomial_vs_N2 <- function(d, figure, model_measure) {
+  m <- d %>%
+    filter(strain != "N2") %>%
+    group_by(strain) %>%
+    summarise(mean = mean(value), .groups = "drop") %>%
+    mutate(strain = as.character(strain))
+  tibble(strain = m$strain,
+         p_adj  = binomial_p(figure, model_measure, m$strain, m$mean)) %>%
     mutate(label = stars_from_p(p_adj))
 }
 
@@ -359,8 +378,8 @@ panel_top <- function(d) {
   max(c(d$value, summ$mean + replace_na(summ$sd, 0)))
 }
 
-isolate_panel <- function(d, y_label, title = NULL, y_breaks = waiver()) {
-  sig <- dunnett_vs_N2(d) %>% filter(p_adj < 0.05)   # brackets only where significant
+isolate_panel <- function(d, y_label, figure, model_measure, title = NULL, y_breaks = waiver()) {
+  sig <- binomial_vs_N2(d, figure, model_measure) %>% filter(p_adj < 0.05)   # brackets only where significant
   
   summ <- d %>%
     group_by(strain) %>%
@@ -402,8 +421,9 @@ isolate_panel <- function(d, y_label, title = NULL, y_breaks = waiver()) {
           axis.text.x = element_text(angle = 45, hjust = 1))
 }
 
-p5d <- isolate_panel(M395_embryo, "Average normalised embryo", title = TITLE_ISOLATES)
-p5e <- isolate_panel(M395_gravid, "% gravid",
+p5d <- isolate_panel(M395_embryo, "Average normalised embryo number", "Fig 5D", "normalised embryo number",
+                     title = TITLE_ISOLATES)
+p5e <- isolate_panel(M395_gravid, "% gravid", "Fig 5E", "% gravid",
                      y_breaks = seq(0, 100, 25))   # ticks stop at 100
 
 # ==============================================================================
@@ -468,17 +488,14 @@ panel_c_stats <- function(fitness, donor, donor_label, line_order,
   
   relabel <- function(x) ifelse(x == donor, donor_label, x)
   
-  dunnett_full <- function(m, control, suffix) {
-    d <- fitness %>% filter(measure == m) %>% droplevels()
-    test <- DunnettTest(value ~ name, data = d, control = control)[[1]]
-    tibble(measure = m,
-           name    = sub(paste0("-", control, "$"), "", rownames(test)),
-           diff    = test[, "diff"],
-           lwr_ci  = test[, "lwr.ci"],
-           upr_ci  = test[, "upr.ci"],
-           p_adj   = test[, "pval"]) %>%
-      mutate(signif = stars_from_p(p_adj)) %>%
-      rename_with(~ paste0(.x, "_vs_", suffix), c(diff, lwr_ci, upr_ci, p_adj, signif))
+  # Binomial mixed model output for one measure, from the same fit that gives the
+  # figure its asterisks (binomial_model_panels.R).
+  binomial_table <- function(m, suffix) {
+    binomial_full(figure  = "Fig 5C",
+                  measure = if (m == "Embryo") "normalised embryo number" else "% gravid",
+                  suffix  = suffix,
+                  strains   = fitness$name[fitness$measure == m]) %>%
+      mutate(measure = m, .before = 1)
   }
   
   desc <- fitness %>%
@@ -487,9 +504,9 @@ panel_c_stats <- function(fitness, donor, donor_label, line_order,
               median = median(value), .groups = "drop") %>%
     mutate(name = as.character(name))
   
-  # Dunnett vs the N2 control only (same test as the stars in the figure)
+  # Binomial mixed model vs the control only (the same fit as the figure's stars)
   stats <- desc %>%
-    left_join(map_dfr(measures, ~ dunnett_full(.x, donor, donor_label)),
+    left_join(map_dfr(measures, ~ binomial_table(.x, donor_label)),
               by = c("measure", "name")) %>%
     mutate(name = factor(relabel(name), levels = relabel(rev(line_order)))) %>%
     arrange(measure, name)
@@ -534,9 +551,11 @@ isolate_stats <- function(d, panel) {
               median = median(value), .groups = "drop") %>%
     mutate(strain = as.character(strain))
   
-  dun <- dunnett_vs_N2(d) %>%
-    rename(diff_vs_N2 = diff, lwr_ci_vs_N2 = lwr_ci, upr_ci_vs_N2 = upr_ci,
-           p_adj_vs_N2 = p_adj, signif_vs_N2 = label)
+  # Binomial mixed model, from the same fit as the figure's asterisks.
+  dun <- binomial_full(figure  = if (grepl("^D", panel)) "Fig 5D" else "Fig 5E",
+                       measure = if (grepl("^D", panel)) "normalised embryo number" else "% gravid",
+                       suffix  = "N2", strains = d$strain) %>%
+    rename(strain = name)
   
   desc %>%
     left_join(dun, by = "strain") %>%
@@ -564,7 +583,7 @@ isolate_levene <- function(d, panel) {
          df1 = lev[1, "Df"], df2 = lev[2, "Df"], levene_p = lev[1, "Pr(>F)"])
 }
 
-panels_5de <- list("D: MYb395, Average normalised embryo" = M395_embryo,
+panels_5de <- list("D: MYb395, Average normalised embryo number" = M395_embryo,
                    "E: MYb395, % gravid" = M395_gravid)
 
 fig5de <- list(

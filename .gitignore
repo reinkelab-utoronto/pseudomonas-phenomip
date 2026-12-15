@@ -43,11 +43,26 @@
 !/main_figure[1-6].R
 !/supp_fig*.R
 !/supp_data.R
+# sliding-window odds ratios for Supp. Figs. S13, S16 and S19 (panels B and D)
+!/bsa_window_or.R
+# PNG copies of the manuscript figures, for the Word document
+!/make_figure_pngs.R
+# binomial mixed models for normalised embryo number and % gravid
+# (Figs 3E, 4E-F, 5C-E, S14, S18C); sourced by those figure scripts
+!/binomial_model.R
+!/binomial_model_panels.R
+# builds the per-replicate % gravid files from percent_gravid_raw.xlsx
+!/make_gravid_files.R
 !/upstream/*.R
 !/minipheno/*.R
 
 # ---- input data --------------------------------------------------------------
+# final_freezing_plan.csv is the raw bench freeze plan: it covers two experiments
+# and is read by pheno6_bac_v3.R for the pool assignments.
+# S1_Table_strain_list.csv is the curated list of the strains used in THIS study
+# (128 wild isolates + 3 controls), published as S1 Table and read by supp_data.R.
 !/final_freezing_plan.csv
+!/S1_Table_strain_list.csv
 !/good_strains.csv
 !/strains_analysed.csv
 !/20231213_c_elegans_strain_data.csv
@@ -58,6 +73,8 @@
 !/pathogen_strains.csv
 !/MIPs.info.june52023.txt
 !/pheno8_percent_males.csv
+# worms scored and worms gravid per replicate; read by make_gravid_files.R
+!/percent_gravid_raw.xlsx
 !/*_RILs_*_avg_embryos.csv
 !/*_RILs_avg_embryos.csv
 !/*_RILs_*_gravid.csv
@@ -112,15 +129,24 @@
 /gwas/gwas_perm/non_divergent_nemascan_input/non-MYBs_mean/
 
 # ---- published figures and supplementary data --------------------------------
+# figures/        manuscript figures, plus the source assets the scripts read
+#                 (Figure_1C.png, and the S11/S21/S23-S25 PDFs)
+# figures/pdf/    collected by make_figure_pngs.R; the figures of record
+# figures/png/    600 dpi renders of those same PDFs, for the Word document.
+#                 46 MB in total at PNG_DPI = 600.
 !/figures/*.pdf
 !/figures/*.png
+!/figures/pdf/*.pdf
+!/figures/png/*.png
 !/S1_Data.xlsx
 !/S2_Data.xlsx
 !/S[1-9]_Table.xlsx
-!/S7_Data_Gprime_all_populations.csv.gz
+# one file per population: the combined table is ~99 MB and too large for one file
+!/S7_Data_Gprime_*.csv.gz
 !/S7_Data_allele_depths.csv.gz
 
 # ---- never track -------------------------------------------------------------
+/gwas/gwas_perm/results/*.bak
 .DS_Store
 .Rhistory
 .RData

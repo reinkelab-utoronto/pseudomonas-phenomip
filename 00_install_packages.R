@@ -4,7 +4,7 @@
 cran_pkgs <- c("ape", "broom", "cluster", "cowplot", "data.table",
                "DescTools", "dplyr", "dunn.test", "e1071", "fitdistrplus", "FSA", "ggbeeswarm",
                "ggdendro", "ggplot2", "ggpubr", "ggrepel", "gplots", "jsonlite", "lme4",
-               "nortest", "openxlsx", "patchwork", "pheatmap", "plyr", "pracma", "purrr",
+               "mvtnorm", "nortest", "openxlsx", "patchwork", "pdftools", "pheatmap", "plyr", "png", "pracma", "purrr",
                "readr", "reshape2", "rnaturalearth", "rnaturalearthdata", "rstatix", "scales",
                "sf", "slider", "stringr", "systemfonts", "tibble", "tidyr", "tidyverse", "writexl",
                "BiocManager", "remotes")

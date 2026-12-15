@@ -4,6 +4,7 @@ library(dplyr)
 library(tidyr)
 library(readr)
 library(patchwork)
+source("bsa_window_or.R")   # cap_depth(), window_log10_or()
 
 # ============================================================
 # 1. Shared theme
@@ -86,7 +87,8 @@ process_bsa <- function(strain_name, file_path) {
       u2_r = u2_ad$ref,
       u2_a = u2_ad$alt
     ) %>%
-    filter(chrom != "MtDNA")
+    filter(chrom != "MtDNA") %>%
+    biallelic_snv(file_path)
   
   
   # ----------------------------------------------------------
@@ -138,45 +140,21 @@ process_bsa <- function(strain_name, file_path) {
   
   
   # ----------------------------------------------------------
-  # E. Calculate log10 odds ratios
+  # E. Log10 odds ratios
   #
+  # Read counts are summed in 1-Mb sliding windows after removing
+  # sites above 3x the median depth.
   # Rep 1: m1 vs uni1
   # Rep 2: m2 vs uni2
   # ----------------------------------------------------------
   
-  clamp <- function(p) {
-    ifelse(
-      p == 1,
-      1 - 1e-6,
-      ifelse(p == 0, 1e-6, p)
-    )
-  }
+  df_cap <- cap_depth(df_filt, c("m1", "m2", "u1", "u2"))
   
-  
-  df_or <- df_filt %>%
-    mutate(
-      
-      odds_m1 = clamp(m1_AF) / (1 - clamp(m1_AF)),
-      odds_m2 = clamp(m2_AF) / (1 - clamp(m2_AF)),
-      
-      odds_u1 = clamp(u1_AF) / (1 - clamp(u1_AF)),
-      odds_u2 = clamp(u2_AF) / (1 - clamp(u2_AF)),
-      
-      log10_OR_rep1 = log10(odds_m1 / odds_u1),
-      log10_OR_rep2 = log10(odds_m2 / odds_u2)
-      
-    ) %>%
-    dplyr::select(
-      chrom,
-      pos_Mb,
-      log10_OR_rep1,
-      log10_OR_rep2
-    ) %>%
-    pivot_longer(
-      cols = starts_with("log10_OR"),
-      names_to = "group",
-      values_to = "log10_OR"
-    )
+  df_or <- bind_rows(
+    log10_OR_rep1 = window_log10_or(df_cap, "m1", "u1"),
+    log10_OR_rep2 = window_log10_or(df_cap, "m2", "u2"),
+    .id = "group"
+  )
   
   
   # ==========================================================
@@ -224,7 +202,7 @@ process_bsa <- function(strain_name, file_path) {
         strain_name,
         ": Smoothed Allele Frequency"
       ),
-      x = "Genomic Position (Mb)",
+      x = "Genomic position (Mb)",
       y = "N2 Allele Frequency",
       color = "Sample Group"
     ) +
@@ -255,11 +233,7 @@ process_bsa <- function(strain_name, file_path) {
       color = "grey"
     ) +
     
-    geom_smooth(
-      method = "gam", formula = y ~ s(x, bs = "cs"),   # what ggplot2 already used (>1,000 points); now stated
-      se = FALSE,
-      linewidth = 0.8
-    ) +
+    geom_line(linewidth = 0.6) +
     
     facet_wrap(
       ~chrom,
@@ -281,9 +255,9 @@ process_bsa <- function(strain_name, file_path) {
     labs(
       title = paste0(
         strain_name,
-        ": Smoothed Log10 Odds Ratio"
+        ": Log10 Odds Ratio (1-Mb windows)"
       ),
-      x = "Genomic Position (Mb)",
+      x = "Genomic position (Mb)",
       y = "log10 Odds Ratio (Infected/Control)",
       color = "Sample Group"
     ) +

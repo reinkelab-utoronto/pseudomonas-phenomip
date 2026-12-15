@@ -37,7 +37,7 @@ s20_breakpoints <- rbind(df_JU, df_EG)
 # 2. Helper function: clean sample names/order + build genome-wide genotype plot
 # ==============================================================================
 ## NOTE: "JYIS8" is kept as-is in all underlying data (gt, sample matching).
-## Only the DISPLAYED text (y-axis labels + legend) is relabelled to "jyIs8".
+## Only the DISPLAYED text (y-axis labels + legend) is relabelled to "ERT54".
 
 build_genotype_plot <- function(df, wild_name, strain_prefix, fill_values, show_x_axis_title = TRUE) {
   
@@ -54,9 +54,9 @@ build_genotype_plot <- function(df, wild_name, strain_prefix, fill_values, show_
     arrange(sample) %>%
     mutate(index = as.numeric(factor(sample, levels = levels(sample))))
   
-  # display-only relabel: "JYIS8" -> "jyIs8" for the y-axis strain labels
+  # display-only relabel: "JYIS8" -> "ERT54" for the y-axis strain labels
   strain_idx <- setNames(
-    gsub("JYIS8", "jyIs8", levels(df$sample)),
+    gsub("JYIS8", "ERT54", levels(df$sample)),
     1:length(levels(df$sample))
   )
   
@@ -66,7 +66,7 @@ build_genotype_plot <- function(df, wild_name, strain_prefix, fill_values, show_
   p <- ggplot(df) +
     geom_rect(aes(xmin = start, xmax = end, ymin = index, ymax = index + 1, fill = gt)) +
     scale_fill_manual(values = fill_values, name = "Genotype",
-                      labels = function(x) gsub("JYIS8", "jyIs8", x)) +
+                      labels = function(x) gsub("JYIS8", "ERT54", x)) +
     facet_grid(. ~ chrom, scales = "free", space = "free") +
     scale_x_continuous(labels = \(x) x / 1e6, expand = c(0, 0)) +
     scale_y_continuous(
@@ -74,7 +74,7 @@ build_genotype_plot <- function(df, wild_name, strain_prefix, fill_values, show_
       labels = strain_idx,
       expand = c(0, 0)
     ) +
-    labs(x = if (show_x_axis_title) "chromosomal position (Mb)" else NULL,
+    labs(x = if (show_x_axis_title) "Genomic position (Mb)" else NULL,
          y = NULL) +
     my_plot_theme +
     theme(strip.background = element_blank(),

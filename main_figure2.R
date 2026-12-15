@@ -38,7 +38,7 @@ featured     <- c("JU2610", "ED3005", "JU2522", "WN2050", "JU2250")   # strains 
 # Which strains go in the heatmap: |z| > z_cutoff on at least `min_pathogens` pathogens.
 z_cutoff      <- 5
 min_pathogens <- 1          # was 2 in main_figure2.R
-metric_rule   <- "either"   # "either": the rule holds for AUC or for slope (90 strains); "both": for AUC and for slope (74 strains)
+metric_rule   <- "either"   # "either": the rule holds for AUC or for slope (89 strains); "both": for AUC and for slope (74 strains)
 
 short_pathogen_labels <- TRUE   # TRUE: "PA14", "BIGb446", ... beside the heatmap (full names stay in the panel B legend);
                                 # frees width so the strain names can be about 1 pt larger
@@ -51,23 +51,11 @@ if (nzchar(fig_font) && requireNamespace("systemfonts", quietly = TRUE) &&
     !grepl(tolower(fig_font), basename(systemfonts::match_font(fig_font)$path), ignore.case = TRUE))
   warning(fig_font, " was not found on this computer; a substitute font will be drawn instead.")
 
-fig2_cond_labels <- c(
-  MO   = "'Uninfected control'",
-  PA   = "italic('P. aeruginosa')~'PA14'",
-  PV   = "italic('P. vranovensis')~'BIGb446'",
-  M395 = "italic('P. canadensis')~'MYb395'",
-  M114 = "italic('P. poae')~'MYb114'",
-  M117 = "italic('P. poae')~'MYb117'"
-)
-label_conditions <- function(x) parse(text = fig2_cond_labels[as.character(x)])
-short_labels <- c(PA = "PA14", PV = "BIGb446", M395 = "MYb395", M114 = "MYb114", M117 = "MYb117")
+# fig2_cond_labels, label_conditions, short_labels, cond_colors and cond_linetypes
+# are defined in figure_style.R, so every figure uses the same key.
+if (!exists("cond_colors")) source("figure_style.R")
 heatmap_row_labels <- if (short_pathogen_labels) function(x) unname(short_labels[as.character(x)]) else label_conditions
 
-# Line colours follow the condition tree: the PA14 / P. vranovensis pair in purples,
-# the two P. poae strains in greens, MYb395 in orange, the control in grey.
-cond_colors <- c(MO = "grey45", PA = "#762A83", PV = "#AF8DC3",
-                 M395 = "#E08214", M114 = "#1B7837", M117 = "#5AAE61")
-cond_linetypes <- c(MO = "22", PA = "solid", PV = "solid", M395 = "solid", M114 = "solid", M117 = "solid")
 
 # ---- data (same filter as main_figure2.R) --------------------------------------
 heat_df <- bind_rows(

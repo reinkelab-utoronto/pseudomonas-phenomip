@@ -76,9 +76,9 @@ QTL_MIN_LENGTH <- 1e6   # regions shorter than this (bp) are not drawn on the
 
 # Measures in panel E (left to right) and their labels in the supplementary tables
 MEASURES_4E <- c("PA14_Embryo", "PA14_Gravid", "M114_Embryo", "M114_Gravid")
-panel_labels_4e <- c(PA14_Embryo = "E: Average normalised embryo, P. aeruginosa PA14",
+panel_labels_4e <- c(PA14_Embryo = "E: Average normalised embryo number, P. aeruginosa PA14",
                      PA14_Gravid = "E: % gravid, P. aeruginosa PA14",
-                     M114_Embryo = "E: Average normalised embryo, P. poae MYb114",
+                     M114_Embryo = "E: Average normalised embryo number, P. poae MYb114",
                      M114_Gravid = "E: % gravid, P. poae MYb114")
 
 # Figure size and the share of the height given to panels A-D vs panel E
@@ -129,13 +129,22 @@ bottom_of_stack <- theme(strip.background = element_blank(),
                          strip.text       = element_blank(),
                          plot.margin      = margin(t = 1, r = 5, b = 5, l = 5))
 
+# QTLseqr's plotQTLStats() puts the axis title on the scale itself, with
+# scale_x_continuous(name = "Genomic Position (Mb)"). A scale's own name takes
+# precedence over labs(), so labs(x = ...) has no effect on these panels. Rename the
+# scale in place instead, which keeps QTLseqr's Mb breaks and formatting.
+if (!exists("rename_x_axis")) rename_x_axis <- function(p, label = "Genomic position (Mb)") {
+  for (s in p$scales$scales) if ("x" %in% s$aesthetics) s$name <- label
+  p
+}
+
 gprime_panel <- function(SNPset, regions, title) {
   p <- plotQTLStats(SNPset = SNPset, var = "Gprime", plotThreshold = TRUE, q = QTL_Q)
-  add_qtl_shading(p, regions) + my_plot_theme + ggtitle(title) + top_of_stack
+  rename_x_axis(add_qtl_shading(p, regions) + my_plot_theme + ggtitle(title) + top_of_stack)
 }
 deltasnp_panel <- function(SNPset, regions) {
   p <- plotQTLStats(SNPset = SNPset, var = "deltaSNP", plotIntervals = TRUE)
-  add_qtl_shading(p, regions) + my_plot_theme + bottom_of_stack
+  rename_x_axis(add_qtl_shading(p, regions) + my_plot_theme + bottom_of_stack)
 }
 
 # JU2522 (G8 half vs uni): A on top of B
@@ -217,17 +226,22 @@ summary_df <- combined_long %>%
   group_by(measure, name) %>%
   summarise(mean = mean(value), sd = sd(value), n = n(), .groups = "drop")
 
-## --- Dunnett's test: every line vs the N2 control, run separately per measure ---
-## NOTE: keep "JYIS8" (not "N2") in all logic below; it must match the
-## strain name used in the data for relevel()/joins to work.
-dunnett_result <- function(df, measure_name, control_strain) {
-  d <- df %>% filter(measure == measure_name) %>% droplevels()
-  d$name <- relevel(d$name, ref = control_strain)
-  test <- DunnettTest(value ~ name, data = d, control = control_strain)[[1]]
+## --- Binomial mixed model: every line vs the control, separately per measure ---
+## The model is fitted in binomial_model_panels.R (see binomial_model.R); here the
+## adjusted p-values are looked up, and the plotted means are checked against the
+## data the model used. NOTE: keep "JYIS8" in all logic below; it must match the
+## strain name used in the data for the joins to work.
+if (!exists("binomial_p")) source("binomial_model_panels.R")
+binomial_result <- function(df, measure_name, control_strain, figure, model_measure) {
+  d <- df %>%
+    filter(measure == measure_name, name != control_strain) %>%
+    group_by(name) %>%
+    summarise(mean = mean(value), .groups = "drop") %>%
+    mutate(name = as.character(name))
   tibble(
-    name    = sub(paste0("-", control_strain, "$"), "", rownames(test)),
+    name    = d$name,
     measure = measure_name,
-    p_adj   = test[, "pval"]
+    p_adj   = binomial_p(figure, model_measure, d$name, d$mean)
   )
 }
 
@@ -241,7 +255,10 @@ stars_from_p <- function(p) {
   )
 }
 
-sig_donor <- map_dfr(MEASURES_4E, ~ dunnett_result(combined_long, .x, DONOR)) %>% mutate(stars_donor = stars_from_p(p_adj)) %>% dplyr::select(measure, name, stars_donor)
+sig_donor <- map_dfr(MEASURES_4E, ~ binomial_result(
+  combined_long, .x, DONOR,
+  figure        = if (grepl("^PA14", .x)) "Fig 4E" else "Fig 4F",
+  model_measure = if (grepl("Embryo$", .x)) "normalised embryo number" else "% gravid")) %>% mutate(stars_donor = stars_from_p(p_adj)) %>% dplyr::select(measure, name, stars_donor)
 
 summary_df <- summary_df %>%
   mutate(name = as.character(name)) %>%
@@ -254,7 +271,9 @@ summary_df <- summary_df %>%
 QTL_ROW <- 0.45
 
 ## Phenotype panel (embryo or gravid); stars = significance vs N2
-star_labels <- setNames(display_label(c(PARENT, DONOR)), c(PARENT, DONOR))   # genotype legend labels
+# Genotype legend names the strain that was sequenced. The donor parent is ERT54;
+# the y-axis row keeps DONOR_LABEL ("N2") because that row shows N2 phenotype data.
+star_labels <- setNames(c(PARENT, "ERT54"), c(PARENT, DONOR))   # genotype legend labels
 
 pheno_panel <- function(measure_name, x_label, title, y_labels_right = FALSE,
                         lines = line_order) {
@@ -293,9 +312,9 @@ pheno_panel <- function(measure_name, x_label, title, y_labels_right = FALSE,
 # Each pathogen is named once, above its pair of panels (the title runs across both)
 # Panel E = PA14 phenotypes + genotypes (row labels between them); panel F = the MYb114
 # specificity test, to the right of the genotypes, on the same rows.
-pa14_embryo_p <- pheno_panel("PA14_Embryo", "Average normalised\nembryo", TITLE_PA14, lines = line_order_pa14)
+pa14_embryo_p <- pheno_panel("PA14_Embryo", "Average normalised\nembryo number", TITLE_PA14, lines = line_order_pa14)
 pa14_gravid_p <- pheno_panel("PA14_Gravid", "% gravid",                     " ", y_labels_right = TRUE, lines = line_order_pa14)
-m114_embryo_p <- pheno_panel("M114_Embryo", "Average normalised\nembryo", TITLE_M114) +
+m114_embryo_p <- pheno_panel("M114_Embryo", "Average normalised\nembryo number", TITLE_M114) +
   labs(tag = "F") +                                   # its own panel letter, inside panel E's row
   theme(plot.tag = element_text(size = 10, face = "plain"), plot.tag.position = "topleft")
 m114_gravid_p <- pheno_panel("M114_Gravid", "% gravid",                     " ", y_labels_right = TRUE)   # row labels repeated for panel F
@@ -465,18 +484,15 @@ panel_e_stats <- function(fitness, donor, donor_label, line_order,
   
   relabel <- function(x) ifelse(x == donor, donor_label, x)
   
-  dunnett_full <- function(m, control, suffix) {
-    d <- fitness %>% filter(measure == m) %>% droplevels()
-    test <- DunnettTest(value ~ name, data = d, control = control)[[1]]
-    tibble(measure = m,
-           name    = sub(paste0("-", control, "$"), "", rownames(test)),
-           diff    = test[, "diff"],
-           lwr_ci  = test[, "lwr.ci"],
-           upr_ci  = test[, "upr.ci"],
-           p_adj   = test[, "pval"]) %>%
-      mutate(signif = stars_from_p(p_adj),
-             signif = ifelse(signif == "", "ns", signif)) %>%   # "ns" in the table (blank on the figure)
-      rename_with(~ paste0(.x, "_vs_", suffix), c(diff, lwr_ci, upr_ci, p_adj, signif))
+  # Binomial mixed model output for one measure column, from the same fit that gives
+  # the figure its asterisks (binomial_model_panels.R). PA14 columns are panel 4E,
+  # MYb114 columns panel 4F.
+  binomial_table <- function(m, suffix) {
+    binomial_full(figure  = if (grepl("^PA14", m)) "Fig 4E" else "Fig 4F",
+                  measure = if (grepl("Embryo$", m)) "normalised embryo number" else "% gravid",
+                  suffix  = suffix,
+                  strains   = fitness$name[fitness$measure == m]) %>%
+      mutate(measure = m, .before = 1)
   }
   
   desc <- fitness %>%
@@ -485,9 +501,9 @@ panel_e_stats <- function(fitness, donor, donor_label, line_order,
               median = median(value), .groups = "drop") %>%
     mutate(name = as.character(name))
   
-  # Dunnett vs the N2 control only (same test as the stars in the figure)
+  # Binomial mixed model vs the control only (the same fit as the figure's stars)
   stats <- desc %>%
-    left_join(map_dfr(measures, ~ dunnett_full(.x, donor, donor_label)),
+    left_join(map_dfr(measures, ~ binomial_table(.x, donor_label)),
               by = c("measure", "name")) %>%
     mutate(name = factor(relabel(name), levels = relabel(rev(line_order)))) %>%
     arrange(measure, name)
@@ -518,7 +534,7 @@ panel_e_stats <- function(fitness, donor, donor_label, line_order,
   list(stats = stats, normality = normality, levene = levene)
 }
 
-# Relabel "Embryo"/"Gravid" -> "E: Average normalised embryo"/"E: % gravid"
+# Relabel "Embryo"/"Gravid" -> "E: Average normalised embryo number"/"E: % gravid"
 # and call the column "panel", matching fig4e_raw below.
 # (panel_e_stats() rebuilds the tables from scratch, so rerunning is safe.)
 relabel_measure <- function(df) {

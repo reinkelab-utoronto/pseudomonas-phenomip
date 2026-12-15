@@ -12,6 +12,55 @@
 # layouts (e.g. rows = 2.5).
 # ==============================================================================
 
+# ------------------------------------------------------------------------------
+# Shared colours and labels
+#
+# Every plot that colours by pathogen condition uses cond_colors, so a reader
+# who learns the key in Figure 2 can carry it to every other panel. Before this
+# was shared there were four different palettes: Figure 2, Supp. Fig. S7A (the
+# ggplot default), the mini-PhenoMIP growth curves and the per-pool violins.
+#
+# The colours follow the pathogen tree in Figure 1B: the P. aeruginosa /
+# P. vranovensis pair in purples, the two P. poae strains in greens, MYb395 in
+# orange, the uninfected control in grey.
+# ------------------------------------------------------------------------------
+cond_colors <- c(MO = "grey45", PA = "#762A83", PV = "#AF8DC3",
+                 M395 = "#E08214", M114 = "#1B7837", M117 = "#5AAE61")
+
+cond_linetypes <- c(MO = "22", PA = "solid", PV = "solid",
+                    M395 = "solid", M114 = "solid", M117 = "solid")
+
+pool_colors <- c("pool1" = "purple", "pool2" = "green", "pool3" = "orange",
+                 "control" = "pink")
+
+# Full names, as plotmath so the species is italic and the strain upright
+fig2_cond_labels <- c(
+  MO   = "'Uninfected control'",
+  PA   = "italic('P. aeruginosa')~'PA14'",
+  PV   = "italic('P. vranovensis')~'BIGb446'",
+  M395 = "italic('P. canadensis')~'MYb395'",
+  M114 = "italic('P. poae')~'MYb114'",
+  M117 = "italic('P. poae')~'MYb117'"
+)
+label_conditions <- function(x) parse(text = fig2_cond_labels[as.character(x)])
+
+# Strain names alone, for axes with no room for the species
+short_labels <- c(PA = "PA14", PV = "BIGb446", M395 = "MYb395",
+                  M114 = "MYb114", M117 = "MYb117")
+
+# Use in place of scale_colour_manual(): `+ scale_condition_colour()`.
+# full_names = FALSE keeps the short codes (PA, PV, ...) in the legend.
+scale_condition_colour <- function(name = NULL, full_names = TRUE, ...) {
+  ggplot2::scale_colour_manual(
+    values = cond_colors, name = name,
+    labels = if (full_names) label_conditions else ggplot2::waiver(), ...)
+}
+scale_condition_fill <- function(name = NULL, full_names = TRUE, ...) {
+  ggplot2::scale_fill_manual(
+    values = cond_colors, name = name,
+    labels = if (full_names) label_conditions else ggplot2::waiver(), ...)
+}
+
 FIG_WIDTH_MM   <- 180     # single column of a two-column page, full width
 FIG_HEIGHT_MM  <- 220     # a full page: three rows of panels
 FIG_DPI        <- 600     # only used by raster formats (.tif, .png); PDF is vector

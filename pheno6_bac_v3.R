@@ -1,3 +1,40 @@
+# ==============================================================================
+# Run log
+# ------------------------------------------------------------------------------
+# Copies this run to logs/run_log_<date>_<time>.txt. The console still shows
+# everything it normally would, including messages, warnings and errors: printed
+# output is split to both places, and messages and warnings are copied to the log
+# as they pass through, not diverted. So a quiet console means the script is busy,
+# not broken, exactly as before.
+#
+# If a run is interrupted the output sink can stay open and the console goes quiet.
+# Run reset_log() to get it back.
+# ==============================================================================
+reset_log <- function() {
+  if (sink.number(type = "message") > 0) sink(type = "message")
+  while (sink.number() > 0) sink()
+  cat("console restored\n")
+}
+reset_log()                                   # clear anything left by a failed run
+
+# Keep the log readable: no terminal colour codes, no progress bars.
+options(crayon.enabled = FALSE, readr.show_progress = FALSE, cli.progress_show_after = Inf)
+
+dir.create("logs", showWarnings = FALSE)
+LOG_FILE <- file.path("logs", format(Sys.time(), "run_log_%Y-%m-%d_%H%M%S.txt"))
+.log_con <- file(LOG_FILE, open = "wt")
+sink(.log_con, split = TRUE)                  # printed output -> console + log
+
+cat("Run started :", format(Sys.time()), "\n")
+cat("R version   :", R.version.string, "\n")
+cat("Working dir :", getwd(), "\n")
+cat("Log file    :", LOG_FILE, "\n\n")
+
+# The braces below do not create a scope, so every object the script makes is still
+# global afterwards. Messages and warnings are copied to the log and then allowed to
+# continue to the console untouched.
+withCallingHandlers({
+
 library(plyr)
 library(data.table)
 library(dplyr)
@@ -170,6 +207,7 @@ divergent_strains <- c("CB4856",
 
 good_strains <- read.csv("good_strains.csv")
 
+source("figure_style.R")        # figure sizes, fonts and the shared condition colours
 source("./making_zscores.R")
 source("./significance_limma.R")
 
@@ -724,11 +762,19 @@ source("./worldmapv2.R")
 
 
 
+# Binomial mixed model for normalised embryo number and % gravid (Figures 3E, 4E-F,
+# 5C-E, S14, S18C): fitted once here, and the figure scripts look up their
+# significance stars from it. Reads gravid_counts_long.csv, which make_gravid_files.R
+# writes from percent_gravid_raw.xlsx, so run that first if the counts have changed.
+source("make_avg_embryos.R")
+source("make_gravid_files.R")
+source("binomial_model.R")
+source("binomial_model_panels.R")
+
 #main figures
 # The mini-phenoMIP analysis writes minipheno_auc.csv and minipheno_regression.csv,
 # which Figure 1E reads, so it has to run before Figure 1 (supp_fig4 runs it again later)
 source("minipheno/mini_pheno_analysis.R", local = new.env())
-source("figure_style.R")   
 
 source("main_figure1.R")
 source("main_figure2.R")
@@ -766,3 +812,23 @@ source("supp_fig22.R") #FISH body size
 #supp 25 is M395 FISH
 
 source("supp_data.R")
+source("make_figure_pngs.R")
+source("minipheno_plots.R")
+source("phenomip_plots.R")
+source("phenomip_regression_plots.R")
+
+}, message = function(m) {
+     cat(conditionMessage(m), file = .log_con, sep = "")
+   },
+   warning = function(w) {
+     cat("WARNING: ", conditionMessage(w), "\n", file = .log_con, sep = "")
+   })
+
+# ==============================================================================
+# Close the run log
+# ==============================================================================
+cat("\n", strrep("-", 70), "\n", sep = "")
+cat("Run finished:", format(Sys.time()), "\n")
+sink()
+close(.log_con)
+cat("Log written to", LOG_FILE, "\n")

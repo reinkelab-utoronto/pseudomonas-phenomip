@@ -19,7 +19,9 @@ my_plot_theme <- theme_bw(base_size = 8) +
     plot.margin     = margin(5, 5, 5, 5)
   )
 
-Y_LABEL <- "Body area"   # <-- EDIT: add units (e.g. "Body area (pixels)")
+Y_LABEL <- "Body area (µm²)"
+# The FISH images carry a spatial calibration of 0.454 µm/pixel (Image > Properties),
+# so ImageJ's Measure returned areas already converted to µm²; no scaling is applied here.
 
 # ==============================================================================
 # 1. Helpers

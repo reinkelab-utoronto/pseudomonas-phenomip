@@ -4,6 +4,7 @@ library(dplyr)
 library(tidyr)
 library(readr)
 library(patchwork)
+source("bsa_window_or.R")   # cap_depth(), window_log10_or()
 
 # 1. Define a shared, compact theme matching your previous figures
 supp_theme <- theme_bw(base_size = 8) +
@@ -51,7 +52,8 @@ process_shared_ctrl_bsa <- function(strain_name, file_path) {
     separate(low2,  c("l2_r", "l2_a"), sep=",", convert=TRUE) %>%
     separate(uni1,  c("u1_r", "u1_a"), sep=",", convert=TRUE) %>%
     separate(uni2,  c("u2_r", "u2_a"), sep=",", convert=TRUE) %>%
-    filter(chrom != "MtDNA")
+    filter(chrom != "MtDNA") %>%
+    biallelic_snv(file_path)
   
   # C. Apply depth filter (>= 10 for ALL 6 samples) and calculate AF
   df_filt <- df_sep %>%
@@ -76,27 +78,16 @@ process_shared_ctrl_bsa <- function(strain_name, file_path) {
     dplyr::select(chrom, pos_Mb, ends_with("_AF")) %>%
     pivot_longer(cols = ends_with("_AF"), names_to = "sample", values_to = "AF")
   
-  # E. Calculate Odds Ratios against the shared controls
-  clamp <- function(p) { ifelse(p == 1, 1 - 1e-6, ifelse(p == 0, 1e-6, p)) }
-  
-  df_or_wide <- df_filt %>%
-    mutate(
-      o_f1 = clamp(f1_AF) / (1 - clamp(f1_AF)),
-      o_f2 = clamp(f2_AF) / (1 - clamp(f2_AF)),
-      o_l1 = clamp(l1_AF) / (1 - clamp(l1_AF)),
-      o_l2 = clamp(l2_AF) / (1 - clamp(l2_AF)),
-      o_u1 = clamp(u1_AF) / (1 - clamp(u1_AF)),
-      o_u2 = clamp(u2_AF) / (1 - clamp(u2_AF)),
-      
-      log10_OR_full_r1 = log10(o_f1 / o_u1),
-      log10_OR_full_r2 = log10(o_f2 / o_u2),
-      log10_OR_low_r1  = log10(o_l1 / o_u1),
-      log10_OR_low_r2  = log10(o_l2 / o_u2)
-    )
-  
-  df_or <- df_or_wide %>%
-    dplyr::select(chrom, pos_Mb, starts_with("log10_OR_")) %>%
-    pivot_longer(cols = starts_with("log10_OR_"), names_to = "group", values_to = "log10_OR")
+  # E. Log10 odds ratios against the shared controls, from read counts summed in
+  #    1-Mb sliding windows after removing sites above 3x the median depth
+  df_cap <- cap_depth(df_filt, c("f1", "f2", "l1", "l2", "u1", "u2"))
+  df_or <- bind_rows(
+    log10_OR_full_r1 = window_log10_or(df_cap, "f1", "u1"),
+    log10_OR_full_r2 = window_log10_or(df_cap, "f2", "u2"),
+    log10_OR_low_r1  = window_log10_or(df_cap, "l1", "u1"),
+    log10_OR_low_r2  = window_log10_or(df_cap, "l2", "u2"),
+    .id = "group"
+  )
   
   # F. Plot Allele Frequency (6 lines mapping full, low, and uni)
   p_af <- ggplot(df_af, aes(x = pos_Mb, y = AF, color = sample)) +
@@ -119,7 +110,7 @@ process_shared_ctrl_bsa <- function(strain_name, file_path) {
     ) +
     labs(
       title = paste0(strain_name, ": Smoothed Allele Frequency"),
-      x = "Genomic Position (Mb)",
+      x = "Genomic position (Mb)",
       y = "N2 Allele Frequency",
       color = "Sample Group"
     ) +
@@ -129,7 +120,7 @@ process_shared_ctrl_bsa <- function(strain_name, file_path) {
   # G. Plot Odds Ratio (4 lines mapping full and low against shared uni)
   p_or <- ggplot(df_or, aes(x = pos_Mb, y = log10_OR, color = group)) +
     geom_hline(yintercept = 0, linetype = "dashed", color = "grey") +
-    geom_smooth(method = "gam", formula = y ~ s(x, bs = "cs"), se = FALSE, linewidth = 0.8) +
+    geom_line(linewidth = 0.6) +
     facet_wrap(~chrom, scales = "free_x") +
     scale_color_manual(
       values = c(
@@ -144,8 +135,8 @@ process_shared_ctrl_bsa <- function(strain_name, file_path) {
       )
     ) +
     labs(
-      title = paste0(strain_name, ": Smoothed Log10 Odds Ratio"),
-      x = "Genomic Position (Mb)",
+      title = paste0(strain_name, ": Log10 Odds Ratio (1-Mb windows)"),
+      x = "Genomic position (Mb)",
       y = "log10 Odds Ratio (Infected/Control)",
       color = "Sample Group"
     ) +
@@ -165,15 +156,16 @@ process_shared_ctrl_bsa <- function(strain_name, file_path) {
       uninfected_rep2_N2_reads = u2_r, uninfected_rep2_other_reads = u2_a, uninfected_rep2_N2_AF = u2_AF
     )
   
-  # OR panel: log10 odds ratio of each infected sample vs its matching uninfected replicate
-  or_out <- df_or_wide %>%
-    transmute(
-      chrom = as.character(chrom), pos,
-      log10_OR_path100_vs_uninfected_rep1 = log10_OR_full_r1,
-      log10_OR_path100_vs_uninfected_rep2 = log10_OR_full_r2,
-      log10_OR_path33_vs_uninfected_rep1  = log10_OR_low_r1,
-      log10_OR_path33_vs_uninfected_rep2  = log10_OR_low_r2
-    )
+  # OR panel: log10 odds ratio of each infected sample vs its matching uninfected
+  # replicate, one row per window (window centre in Mb, number of sites in the window)
+  or_out <- df_or %>%
+    mutate(chrom = as.character(chrom),
+           group = recode(group,
+                          log10_OR_full_r1 = "path100_vs_uninfected_rep1",
+                          log10_OR_full_r2 = "path100_vs_uninfected_rep2",
+                          log10_OR_low_r1  = "path33_vs_uninfected_rep1",
+                          log10_OR_low_r2  = "path33_vs_uninfected_rep2")) %>%
+    dplyr::select(comparison = group, chrom, window_centre_Mb = pos_Mb, n_sites, log10_OR)
   
   return(list(af = p_af, or = p_or, af_data = af_out, or_data = or_out))
 }

@@ -42,11 +42,17 @@ stars_from_p <- function(p) {
   )
 }
 
-# Dunnett's test of every strain vs N2
-dunnett_vs_N2 <- function(d) {
-  test <- DunnettTest(value ~ strain, data = d, control = "N2")[[1]]
-  tibble(strain = sub("-N2$", "", rownames(test)),
-         p_adj  = test[, "pval"]) %>%
+# Binomial mixed model of every strain vs N2 (fitted in binomial_model_panels.R).
+# The plotted means are checked against the data the model used.
+if (!exists("binomial_p")) source("binomial_model_panels.R")
+binomial_vs_N2 <- function(d, figure, model_measure) {
+  m <- d %>%
+    filter(strain != "N2") %>%
+    group_by(strain) %>%
+    summarise(mean = mean(value), .groups = "drop") %>%
+    mutate(strain = as.character(strain))
+  tibble(strain = m$strain,
+         p_adj  = binomial_p(figure, model_measure, m$strain, m$mean)) %>%
     mutate(label = stars_from_p(p_adj))
 }
 
@@ -66,13 +72,13 @@ panel_top <- function(d) {
   max(c(d$value, summ$mean + replace_na(summ$sd, 0)))
 }
 
-# One panel: replicate points, mean +/- SD, Dunnett brackets vs N2
+# One panel: replicate points, mean +/- SD, brackets vs N2 from the binomial mixed model
 # top = where the brackets start; pass the same value to every panel
 # to give them a shared y-axis
 #   y_breaks = tick positions on the y-axis (default: chosen automatically)
-fish_panel <- function(d, y_label, title = NULL, top = panel_top(d), n_brackets = NULL,
-                       y_breaks = waiver()) {
-  sig <- dunnett_vs_N2(d)
+fish_panel <- function(d, y_label, figure, model_measure, title = NULL, top = panel_top(d),
+                       n_brackets = NULL, y_breaks = waiver()) {
+  sig <- binomial_vs_N2(d, figure, model_measure)
   print(sig)   # p-values in the console for the figure legend
   
   summ <- d %>%
@@ -127,9 +133,9 @@ embryo <- read_fish("JU2610_wild_isolates_canddiategenetest_avg_embryo.csv")   #
 gravid <- read_fish("JU2610_wild_isolates_canddiategenetest_gravid.csv")       # <-- EDIT path if needed
 
 # Axis titles as in Figure 5; each panel keeps its own y-axis scale
-s14a <- fish_panel(embryo, "Average normalised embryo")
+s14a <- fish_panel(embryo, "Average normalised embryo number", "Fig S14A", "normalised embryo number")
 # % gravid: ticks stop at 100 so the space for the brackets doesn't read as >100%
-s14b <- fish_panel(gravid, "% gravid", y_breaks = seq(0, 100, 25))
+s14b <- fish_panel(gravid, "% gravid", "Fig S14B", "% gravid", y_breaks = seq(0, 100, 25))
 
 # ==============================================================================
 # 3. Patchwork Assembly
@@ -172,15 +178,11 @@ fish_stats <- function(d, panel) {
               median = median(value), .groups = "drop") %>%
     mutate(strain = as.character(strain))
   
-  dun <- DunnettTest(value ~ strain, data = d, control = "N2")[[1]]
-  dun_df <- tibble(
-    strain     = sub("-N2$", "", rownames(dun)),
-    diff_vs_N2 = dun[, "diff"],
-    lwr_ci     = dun[, "lwr.ci"],
-    upr_ci     = dun[, "upr.ci"],
-    p_adj      = dun[, "pval"]
-  ) %>%
-    mutate(signif = stars_from_p(p_adj))
+  # Binomial mixed model, from the same fit that gives the figure its asterisks.
+  dun_df <- binomial_full(figure  = if (panel == "Embryo") "Fig S14A" else "Fig S14B",
+                          measure = if (panel == "Embryo") "normalised embryo number" else "% gravid",
+                          suffix  = "N2", strains = d$strain) %>%
+    rename(strain = name)
   
   desc %>%
     left_join(dun_df, by = "strain") %>%   # N2 row gets NA comparison columns
@@ -223,7 +225,7 @@ normality_s14
 levene_s14
 
 # Supplementary data: every replicate value plotted (same layout as fig5de$raw)
-panels_s14_raw <- list("A: Average normalised embryo" = embryo,
+panels_s14_raw <- list("A: Average normalised embryo number" = embryo,
                        "B: % gravid"                  = gravid)
 
 data_s14 <- bind_rows(imap(panels_s14_raw, ~ .x %>%

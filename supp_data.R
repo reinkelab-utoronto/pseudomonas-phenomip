@@ -86,6 +86,10 @@ BACTERIA_FIX <- c(
 KNOWN_BACTERIA <- c(CONTROL_FOOD, "P. aeruginosa PA14", "P. poae MYb114",
                     "P. poae MYb117", "P. canadensis MYb395", "P. vranovensis BIGb446")
 
+# Mistyped experiment labels in the raw files. The `strain` column is correct in
+# every case, so these only affect the exp.name shown in the published data.
+EXP_NAME_FIX <- c("JU2530-PA" = "JU1530-PA")
+
 read_worms <- function(file) {
   path <- file.path(RAW_DIR, file)
   if (!file.exists(path)) stop("Raw worm data not found: ", path,
@@ -99,6 +103,14 @@ read_worms <- function(file) {
               bad, "' -> '", BACTERIA_FIX[[bad]], "'")
     d$bacteria[hit] <- unname(BACTERIA_FIX[d$bacteria[hit]])
   }
+  hit <- d$exp.name %in% names(EXP_NAME_FIX)
+  if (any(hit)) {
+    for (bad in unique(d$exp.name[hit]))
+      message("  ", file, ": relabelled ", sum(d$exp.name == bad), " rows, exp.name '",
+              bad, "' -> '", EXP_NAME_FIX[[bad]], "'")
+    d$exp.name[hit] <- unname(EXP_NAME_FIX[d$exp.name[hit]])
+  }
+
   unknown <- setdiff(unique(d$bacteria), KNOWN_BACTERIA)
   if (length(unknown) > 0)
     warning(file, ": unrecognised bacteria name(s), check for typos: ",
@@ -166,12 +178,17 @@ message("Worm measurements read: ",
         ", FISH ", nrow(fish_all))
 
 # Check: do the replicate means recomputed here match the values the figures plot?
-check_against_figure <- function(worms, plotted_wide, label) {
+# `pathogen` restricts the comparison to one bacterium. The JU2522 RIL file holds
+# both PA14 and MYb114, but each is plotted from its own wide file, so without this
+# the MYb114 rows are looked for in the PA14 file and counted as missing.
+check_against_figure <- function(worms, plotted_wide, label, pathogen = NULL) {
   if (!file.exists(plotted_wide)) { message("  ", label, ": skipped (", plotted_wide, " not found)"); return(invisible()) }
   plotted <- read.csv(plotted_wide, check.names = FALSE, fileEncoding = "UTF-8-BOM") %>%
     pivot_longer(everything(), names_to = "strain", values_to = "plotted") %>%
     filter(!is.na(plotted))
-  recomputed <- worms %>% filter(bacteria != CONTROL_FOOD) %>%
+  recomputed <- worms %>% filter(bacteria != CONTROL_FOOD)
+  if (!is.null(pathogen)) recomputed <- recomputed %>% filter(bacteria == pathogen)
+  recomputed <- recomputed %>%
     distinct(strain, replicate, replicate_mean_normalised)
   n_match <- sum(vapply(recomputed$replicate_mean_normalised, function(v)
     any(abs(plotted$plotted - v) < 1e-6), logical(1)))
@@ -187,9 +204,16 @@ check_against_figure <- function(worms, plotted_wide, label) {
 VARIANT_FILES <- c("C39B10.3" = "c_elegans_annovar_X_10444136-10444674_sva_C39B10.3.csv",
                    "F11D5.5"  = "c_elegans_annovar_X_3302070-3304031_sva_F11D5.5.csv")
 
+# Wild isolates tested in this study: the 128 pooled isolates plus the three
+# control strains (S1_Table_strain_list.csv), the isolates tested individually in
+# the candidate-gene follow-ups, and N2. The raw freezing plan is NOT used here:
+# it also covers sub-pools frozen for a separate experiment and strains that were
+# removed before pooling, whose variants would otherwise appear in this table.
+FOLLOWUP_STRAINS <- c("ECA2199", "ECA746", "NIC1787", "JU3127")
 tested_strains <- function() {
-  s <- read.csv("final_freezing_plan.csv", fileEncoding = "UTF-8-BOM")$Strain
-  unique(c(s, "N2"))
+  s <- read.csv("S1_Table_strain_list.csv", fileEncoding = "UTF-8-BOM",
+                check.names = FALSE)$Strain
+  unique(c(s, FOLLOWUP_STRAINS, "N2"))
 }
 
 candidate_variants <- bind_rows(lapply(names(VARIANT_FILES), function(this_gene) {
@@ -203,6 +227,12 @@ candidate_variants <- bind_rows(lapply(names(VARIANT_FILES), function(this_gene)
     dplyr::select(gene_name, chrom, pos, ref_seq, alt_seq, consequence, variant_impact,
                   transcript, amino_acid_change, percent_protein, blosum, grantham,
                   strain, release) %>%
+    # The CaeNDR export writes placeholders rather than blanks for variants with
+    # no protein consequence: "N/A" for transcript and variant_impact, and a bare
+    # "A" for amino_acid_change. Left in, the table reads as though every intronic
+    # and UTR variant changed an amino acid to alanine.
+    mutate(across(c(transcript, variant_impact, amino_acid_change),
+                  ~ dplyr::na_if(dplyr::na_if(.x, "N/A"), "A"))) %>%
     arrange(pos, strain)
 }))
 message("Candidate variants carried by tested strains: ", nrow(candidate_variants), " variant-strain pairs")
@@ -235,17 +265,29 @@ PROBES_REMOVED_UPSTREAM <- tribble(
 excluded_probes <- local({
   d <- tibble(probe_id = PROBES_REMOVED,
               reason = "mean pairwise Spearman rho of the strain's probes < 0.70")
+  d$strain <- NA_character_
   if (exists("all_samples", envir = globalenv())) {
     key <- get("all_samples", envir = globalenv()) %>%
-      distinct(probe_id, strain = snv.strain)
-    d <- left_join(d, key, by = "probe_id")
-    if (any(is.na(d$strain)))
-      message("Removed probes with no strain in all_samples: ",
-              paste(d$probe_id[is.na(d$strain)], collapse = ", "))
-  } else {
-    message("all_samples not loaded; the removed probes are listed without their strain")
-    d$strain <- NA_character_
+      distinct(probe_id, from_samples = snv.strain)
+    d <- left_join(d, key, by = "probe_id") %>%
+      mutate(strain = dplyr::coalesce(strain, from_samples)) %>%
+      dplyr::select(-from_samples)
   }
+  # all_samples is built after the bad probes have already been dropped, so these
+  # probe ids are not in it and the strain column came out empty. The probe design
+  # file still has every probe, and probe_id is its chromosome and position.
+  if (any(is.na(d$strain)) && file.exists("MIPs.info.june52023.txt")) {
+    design <- read.delim("MIPs.info.june52023.txt", stringsAsFactors = FALSE) %>%
+      transmute(probe_id = paste(snv.chr, snv.loc, sep = "_"),
+                from_design = snv.strain) %>%
+      distinct(probe_id, .keep_all = TRUE)
+    d <- left_join(d, design, by = "probe_id") %>%
+      mutate(strain = dplyr::coalesce(strain, from_design)) %>%
+      dplyr::select(-from_design)
+  }
+  if (any(is.na(d$strain)))
+    message("Removed probes with no strain found: ",
+            paste(d$probe_id[is.na(d$strain)], collapse = ", "))
   bind_rows(d, PROBES_REMOVED_UPSTREAM) %>%
     tidyr::separate(probe_id, into = c("chromosome", "position"), sep = "_",
                     remove = FALSE, convert = TRUE) %>%
@@ -265,7 +307,6 @@ infection_doses <- tribble(
   "mini-PhenoMIP", "P. vranovensis BIGb446", "0.025%", "E. coli OP50", "100% E. coli OP50",                        NA,               "as PhenoMIP",
   "mini-PhenoMIP", "P. canadensis MYb395",   "0.025%", "E. coli OP50", "100% E. coli OP50",                        NA,               "as PhenoMIP",
   "mini-PhenoMIP", "P. poae MYb114",         "33%",    "E. coli OP50", "100% E. coli OP50",                        NA,               "as PhenoMIP",
-  "mini-PhenoMIP", "P. poae MYb117",         "33%",    "E. coli OP50", "100% E. coli OP50",                        NA,               "as PhenoMIP",
   "BSA JU2610",    "P. poae MYb114",         "100%",   NA,             "shared 100% E. coli OP50-1 populations",   "72 h",           "high dose",
   "BSA JU2610",    "P. poae MYb114",         "33%",    "E. coli OP50", "shared 100% E. coli OP50-1 populations",   "72 h",           "low dose; the PhenoMIP dose",
   "BSA ED3005",    "P. poae MYb114",         "100%",   NA,             "shared 100% E. coli OP50-1 populations",   "72 h",           "high dose",
@@ -276,8 +317,34 @@ infection_doses <- tribble(
   "BSA WN2050",    "P. aeruginosa PA14",     "10%",    "E. coli OP50", "own 100% E. coli OP50-1 population",       "72 h",           "low dose; the PhenoMIP dose",
   "BSA JU2250",    "P. canadensis MYb395",   "100%",   NA,             "shared 100% E. coli OP50-1 populations",   "96 h",           "single dose",
   "BSA EG4946",    "P. canadensis MYb395",   "100%",   NA,             "shared 100% E. coli OP50-1 populations",   "96 h",           "single dose",
-  "Single-strain assays", "all pathogens",   "100%",   NA,             "100% E. coli OP50",                        NA,               "TO CHECK: dose used for the embryo, gravid and FISH assays"
+  "Single-strain assays", "all pathogens",   "100%",   NA,             "100% E. coli OP50",                        NA,               "embryo, gravid and FISH assays; undiluted pathogen or undiluted OP50"
 )
+
+# ==============================================================================
+# 0d. % gravid sheets
+# ==============================================================================
+# The plotting objects (fig3e_raw and friends) hold BOTH measures of a panel in a
+# long "panel/strain/value" shape, with the panel letter glued to the measure name
+# and no replicate column. Writing them to a sheet called "... gravid" put the
+# embryo values there too and lost the replicate. The counts recorded in
+# gravid_counts_long.csv (written by make_gravid_files.R) have one row per strain
+# per replicate, with the numerator and denominator, so the sheets come from there.
+GRAVID_LONG <- "gravid_counts_long.csv"
+
+gravid_sheet <- function(experiment, pathogen = NULL) {
+  if (!file.exists(GRAVID_LONG))
+    stop("Gravid counts not found: ", GRAVID_LONG, "\n  Run make_gravid_files.R first.")
+  d <- read.csv(GRAVID_LONG, fileEncoding = "UTF-8-BOM", check.names = FALSE)
+  d <- d[d$experiment == experiment & d$bacteria != CONTROL_FOOD, ]
+  if (!is.null(pathogen)) d <- d[d$bacteria == pathogen, ]
+  if (nrow(d) == 0) stop("No gravid counts for ", experiment,
+                         if (is.null(pathogen)) "" else paste0(" / ", pathogen))
+  d %>%
+    dplyr::select(strain, bacteria, replicate = date,
+                  gravid_worms = gravid, worms_scored = scored,
+                  percent_gravid = percent) %>%
+    arrange(bacteria, strain, replicate)
+}
 
 # ==============================================================================
 # 1. S1 Data - experimental data, one sheet per panel
@@ -287,17 +354,17 @@ s1_data <- tribble(
   # ---- main figures ----
   "Fig 1D",      "Standardised AUC and slope differences in each replicate plate, per strain and pathogen", "fig1d_df",
   "Fig 1E",      "Mean standardised differences from PhenoMIP and mini-PhenoMIP, per strain and condition", "combined_df",
-  "Fig 2A",      "Standardised AUC and slope differences shown in the heatmap, with FDR per cell",   "fig2_significance",
+  "Fig 2A",      "Standardised AUC and slope differences shown in the heatmap",                      'dplyr::select(fig2_significance, -dplyr::any_of("FDR"))',
   "Fig 2A tree", "Hierarchical clustering of strains shown above the heatmap (Newick)",              "tree_2a_df",
   "Fig 2B",      "Median-centred strain abundance per generation and condition, five wild isolates", "four_strain_averaged",
   "Fig 3E",      "Embryo counts per worm, normalised to the OP50 control, JU2610 RILs on MYb114",    "embryo_data[['Fig 3E']]",
-  "Fig 3E gravid", "Percentage of gravid animals per replicate (>=100 worms scored), JU2610 RILs",   "fig3e_raw",
+  "Fig 3E gravid", "Gravid worms out of worms scored, per strain and replicate, JU2610 RILs",         'gravid_sheet("JU2610 RILs")',
   "Fig 4E",      "Embryo counts per worm, normalised to the OP50 control, JU2522 RILs (PA14 and MYb114)", "embryo_data[['Fig 4E-F']]",
-  "Fig 4E-F gravid", "Percentage of gravid animals per replicate (>=100 worms scored), JU2522 RILs", "fig4e_raw",
+  "Fig 4E-F gravid", "Gravid worms out of worms scored, per strain and replicate, JU2522 RILs (both pathogens)", 'gravid_sheet("JU2522 RILs")',
   "Fig 5C",      "Embryo counts per worm, normalised to the OP50 control, JU2250 RILs on MYb395",    "embryo_data[['Fig 5C']]",
-  "Fig 5C gravid", "Percentage of gravid animals per replicate (>=100 worms scored), JU2250 RILs",   "JU2250_fitness",
+  "Fig 5C gravid", "Gravid worms out of worms scored, per strain and replicate, JU2250 RILs",         'gravid_sheet("JU2250 RILs")',
   "Fig 5D",      "Embryo counts per worm, normalised to the OP50 control, wild isolates on MYb395",  "embryo_data[['Fig 5D']]",
-  "Fig 5D-E gravid", "Percentage of gravid animals per replicate (>=100 worms scored), wild isolates on MYb395", "fig5de$raw",
+  "Fig 5D-E gravid", "Gravid worms out of worms scored, per strain and replicate, wild isolates on MYb395", 'gravid_sheet("wild isolates MYb395")',
   "Fig 6A",      "FISH signal and body area per worm, P. aeruginosa PA14",                           "fish_data[['Fig 6A']]",
   "Fig 6B",      "FISH signal and body area per worm, P. poae MYb114",                               "fish_data[['Fig 6B']]",
   "Fig 6C",      "FISH signal and body area per worm, P. canadensis MYb395",                         "fish_data[['Fig 6C']]",
@@ -310,7 +377,7 @@ s1_data <- tribble(
   "Fig S3B",     "Standardised differences of the control strains, per pool and pathogen",           "filtered_df_noMO",
   "Fig S4",      "Mini-PhenoMIP standardised differences in each replicate, per condition",          "supp4_data",
   "Fig S5",      "PhenoMIP and mini-PhenoMIP mean standardised differences, per condition",          "supp5_data",
-  "Fig S6",      "Standardised differences of all wild isolates shown in the heatmap, with FDR per cell", "s6_significance",
+  "Fig S6",      "Standardised differences of all wild isolates shown in the heatmap",               'dplyr::select(s6_significance, -FDR)',
   "Fig S6 tree", "Isotype phylogeny of the strains shown (Newick)",                                  "worm_species_newick",
   "Fig S7A",     "PCA loadings with strain metadata",                                                "pca_loadings_metadata",
   "Fig S8",      "Standardised differences with the sampling location of each strain",               "total_location_df_clean",
@@ -318,9 +385,9 @@ s1_data <- tribble(
   "Fig S10A, S10C", "Per-marker GWA results for the scans with a significant QTL",                   "gwa_markers_s10",
   "Fig S10B, S10D", "Standardised difference and genotype of each strain at the peak markers",       "pxg_s10",
   "Fig S14",     "Embryo counts per worm, normalised to the OP50 control, wild isolates with F11D5.5 variants", "embryo_data[['Fig S14']]",
-  "Fig S14 gravid", "Percentage of gravid animals per replicate (>=100 worms scored), F11D5.5 isolates", "data_s14",
+  "Fig S14 gravid", "Gravid worms out of worms scored, per strain and replicate, F11D5.5 isolates",   'gravid_sheet("wild isolates MYb114")',
   "Fig S18C",    "Embryo counts per worm, normalised to the OP50 control, EG4946 RILs on MYb395",    "embryo_data[['Fig S18C']]",
-  "Fig S18C gravid", "Percentage of gravid animals per replicate (>=100 worms scored), EG4946 RILs", "data_s18c_raw",
+  "Fig S18C gravid", "Gravid worms out of worms scored, per strain and replicate, EG4946 RILs",       'gravid_sheet("EG4946 RILs")',
   "Fig S22A-C",  "Body area per worm, from the same FISH images as Figure 6",                         "body_size_all",
   "BSA panels",  "Where to find the per-site data behind every G' and allele-frequency panel",        "bsa_panel_note"
 )
@@ -337,13 +404,13 @@ s2_data <- tribble(
   "Fig 2A",     "Moderated t-tests of each strain and pathogen vs the uninfected control (limma, BH-adjusted)", "phenomip_significance",
   "Fig 2A summary", "Percentage of wild isolates with a significant effect, per pathogen and metric", "phenomip_sig_summary",
   "Fig 2A norm","Shapiro-Wilk normality of the standardised differences",                             "normality_2a",
-  "Fig 3E",     "Descriptive statistics and Dunnett's test vs N2 (embryo, % gravid)",                 "stats_3e",
+  "Fig 3E",     "Descriptive statistics and binomial mixed model vs N2 (embryo, % gravid)",                 "stats_3e",
   "Fig 3E norm","Shapiro-Wilk normality per line and on ANOVA residuals",                             "normality_3e",
-  "Fig 4E-F",   "Descriptive statistics and Dunnett's test vs N2 (embryo, % gravid, both pathogens)", "fig4e$stats",
+  "Fig 4E-F",   "Descriptive statistics and binomial mixed model vs N2 (embryo, % gravid, both pathogens)", "fig4e$stats",
   "Fig 4E-F norm", "Shapiro-Wilk normality per line and on ANOVA residuals",                          "fig4e$normality",
-  "Fig 5C",     "Descriptive statistics and Dunnett's test vs jyIs8 (embryo, % gravid)",              "fig5c$stats",
+  "Fig 5C",     "Descriptive statistics and binomial mixed model vs ERT54 (embryo, % gravid)",              "fig5c$stats",
   "Fig 5C norm","Shapiro-Wilk normality per line and on ANOVA residuals",                             "fig5c$normality",
-  "Fig 5D-E",   "Descriptive statistics and Dunnett's test vs N2 (embryo, % gravid)",                 "fig5de$stats",
+  "Fig 5D-E",   "Descriptive statistics and binomial mixed model vs N2 (embryo, % gravid)",                 "fig5de$stats",
   "Fig 5D-E norm", "Shapiro-Wilk normality per strain and on ANOVA residuals",                        "fig5de$normality",
   "Fig 6A-C",   "Descriptive statistics and Dunnett's test vs N2 (% body area with FISH signal)",     "stats_fig6",
   "Fig 6A-C norm", "Shapiro-Wilk normality per strain and on ANOVA residuals",                        "normality_fig6",
@@ -364,9 +431,9 @@ s2_data <- tribble(
   "Fig S8 norm","Shapiro-Wilk normality per location (context only; the tests are rank-based)",       "normality_s9",
   "Fig S9",     "Correlations of standardised differences with divergence metrics (BH-adjusted)",     "stats_supp9_divergence",
   "Fig S10A, S10C", "All 20 GWA scans: peak, thresholds, permutation p-values and heritability",      "gwas_scans_s10",
-  "Fig S14",    "Descriptive statistics and Dunnett's test vs N2 (embryo, % gravid)",                 "stats_s14",
+  "Fig S14",    "Descriptive statistics and binomial mixed model vs N2 (embryo, % gravid)",                 "stats_s14",
   "Fig S14 norm", "Shapiro-Wilk normality per strain and on ANOVA residuals",                         "normality_s14",
-  "Fig S18C",   "Descriptive statistics and Dunnett's test vs jyIs8 (embryo, % gravid)",              "supp27c$stats",
+  "Fig S18C",   "Descriptive statistics and binomial mixed model vs ERT54 (embryo, % gravid)",              "supp27c$stats",
   "Fig S18C norm", "Shapiro-Wilk normality per line and on ANOVA residuals",                          "supp27c$normality",
   "Fig S22A-C", "Descriptive statistics and Dunnett's test vs N2 (body area)",                        "stats_s22",
   "Fig S22A-C norm", "Shapiro-Wilk normality per strain and on ANOVA residuals",                      "normality_s22"
@@ -379,10 +446,12 @@ s2_data <- tribble(
 # sheet, named in the `panel` column.
 tables <- list(
   "S1_Table.xlsx" = list(
-    title = "S1 Table. Caenorhabditis elegans wild isolates used in this study",
+    title = "S1 Table. Caenorhabditis elegans wild isolates and control strains used in this study",
     manifest = tribble(
       ~panel,        ~description,                                                                    ~object,
-      "Strains",     "Wild isolates with CaeNDR isotype name, pool and sub-pool assignment",           'read.csv("final_freezing_plan.csv", fileEncoding = "UTF-8-BOM")',
+      # Curated strain list, not the raw bench freezing plan: one row per strain
+      # actually used here, with isotype, pool, sub-pool and analysis status.
+      "Strains",     "Strains used, with CaeNDR isotype, pool and sub-pool assignment, and whether each was analysed", 'read.csv("S1_Table_strain_list.csv", fileEncoding = "UTF-8-BOM", check.names = FALSE)',
       "Geography",   "Sampling coordinates and location of each isolate (Figure 1A)",                  "coords")),
 
   "S2_Table.xlsx" = list(
@@ -411,8 +480,8 @@ tables <- list(
     title = "S5 Table. Heritability and correlations between pathogen conditions",
     manifest = tribble(
       ~panel,        ~description,                                                                    ~object,
-      "Heritability","Broad-sense heritability per pathogen and metric, with confidence intervals",    "h2_df_supp",
-      "Correlations","Spearman correlations between pathogens (BH-adjusted)",                          "stats_s7_cor")),
+      "Heritability","Broad-sense heritability per pathogen and metric, with confidence intervals (Figure S7D)", "h2_df_supp",
+      "Correlations","Pairwise Spearman correlations of standardised differences between pathogen conditions, BH-adjusted (Figure S7B-C: AUC in B, slope in C)", "stats_s7_cor")),
 
   "S6_Table.xlsx" = list(
     title = "S6 Table. GWA mapping results for all pathogen-trait combinations",
@@ -438,10 +507,10 @@ tables <- list(
       "Intervals",   "Genotype blocks per line and chromosome, all four RIL sets",                     "ril_all_breakpoints")),
 
   "S9_Table.xlsx" = list(
-    title = "S9 Table. Candidate genes and variants within the mapped intervals",
+    title = "S9 Table. Candidate genes and variants within the mapped intervals. Variant calls and annotations were downloaded from CaeNDR, which annotates variants with ANNOVAR.",
     manifest = tribble(
       ~panel,        ~description,                                                                    ~object,
-      "Variants",    "Variants in C39B10.3 and F11D5.5 carried by the wild isolates tested here (CaeNDR)", "candidate_variants"))
+      "Variants",    "Variants in C39B10.3 and F11D5.5 carried by the wild isolates tested here, downloaded from CaeNDR as ANNOVAR annotations. Reference table; not the source data for a figure panel", "candidate_variants"))
 )
 
 # ---- tables built by stacking objects the figure scripts already made ---------
@@ -506,13 +575,19 @@ bsa_all_depths <- stack_named(depth_objects, "population")
 # the S7 Table gets a sheet pointing at them. read.csv() and readr::read_csv()
 # both open a .csv.gz directly, no unzipping needed.
 EXCEL_ROW_LIMIT <- 1048576L
-big_tables <- list(
-  "S7_Data_Gprime_all_populations.csv.gz" =
-    list(d = bsa_all_sites,
-         what = "G' and delta(SNP-index) at every site, all populations and doses"),
-  "S7_Data_allele_depths.csv.gz" =
-    list(d = bsa_all_depths,
-         what = "REF and ALT read depths per sample at every site")
+# The G' table is ~1.26 million rows and gzips to over 100 MB, which GitHub
+# refuses, so it is written one file per population. Each file keeps the same
+# columns, so rbind()ing them reproduces the whole table.
+big_tables <- c(
+  setNames(
+    lapply(sort(unique(bsa_all_sites$population)), function(p)
+      list(d = dplyr::filter(bsa_all_sites, population == p),
+           what = paste0("G' and delta(SNP-index) at every site, ", p,
+                         " (all doses of this population)"))),
+    paste0("S7_Data_Gprime_", sort(unique(bsa_all_sites$population)), ".csv.gz")),
+  list("S7_Data_allele_depths.csv.gz" =
+         list(d = bsa_all_depths,
+              what = "REF and ALT read depths per sample at every site"))
 )
 bsa_large_files <- tibble(
   file        = names(big_tables),
@@ -546,8 +621,8 @@ bsa_file_index <- bsa_sources %>%
   mutate(
     allele_depth_file = file.path("BSA_results", population,
                                   paste0(population, "_allele_depths.tsv")),
-    gprime_file       = names(big_tables)[1],
-    depth_file        = names(big_tables)[2]
+    gprime_file       = paste0("S7_Data_Gprime_", population, ".csv.gz"),
+    depth_file        = "S7_Data_allele_depths.csv.gz"
   )
 
 # ---- GWA: thresholds and the trait values that were mapped -------------------
@@ -592,16 +667,34 @@ bsa_panel_note <- tibble(
                "REF and ALT read depths per sample at every site",
                "Significant G' regions (q < 0.01)"),
   panels   = "All bulk segregant panels, every population and dose",
-  location = c(names(big_tables)[1], names(big_tables)[2],
+  location = c("S7_Data_Gprime_<population>.csv.gz (one file per population)",
+               "S7_Data_allele_depths.csv.gz",
                "S7 Table, sheet 'QTL regions'"),
   listed_in = "S7 Table, sheets 'Large files' and 'File index'"
 )
 
 
-# S8 Table: every RIL set's genotype blocks
+# S8 Table: every RIL set's genotype blocks.
+# The four objects come from different scripts and do not share a schema: two
+# carry `sample`/`gt`/`index`, one carries `strain`/`genotype`, and the sample
+# names are raw alignment file names in two of them. Stacked as they stand, the
+# table has columns that are blank for three crosses out of four and cells such
+# as "JYIS8_S31_L001.sorted.bam". This puts them on one schema first.
 ril_objects <- c(JU2610 = "JU2610_breakpoints", JU2522 = "df_geno_JU2522",
                  JU2250 = "JU2250_breakpoints", EG4946 = "data_s18c_breakpoints")
-ril_all_breakpoints <- stack_named(ril_objects, "cross")
+
+clean_sample <- function(x) sub("_S[0-9]+_L[0-9]+\\.sorted\\.bam$", "", as.character(x))
+
+ril_all_breakpoints <- stack_named(ril_objects, "cross") %>%
+  mutate(
+    line     = clean_sample(dplyr::coalesce(as.character(.data$sample),
+                                            as.character(.data$strain))),
+    genotype = clean_sample(dplyr::coalesce(as.character(.data$genotype),
+                                            as.character(.data$gt_name)))
+  ) %>%
+  dplyr::select(cross, line, chrom, start, end, genotype,
+                supporting_sites, sites, DP, switches) %>%
+  arrange(cross, line, chrom, start)
 
 # ==============================================================================
 # 4. Writing
@@ -677,9 +770,49 @@ relabel_scores <- function(d) {
   d
 }
 
+# A p-value column that underflows prints as exactly 0, which is not a p-value.
+# Those cells become "< 2.2e-16" (the smallest difference R can represent near 1);
+# every other value is left untouched.
+P_COLUMN <- "^p$|p[-_. ]?val|p[-_. ]?adj|^p_|_p$|pval"
+fix_zero_p <- function(d) {
+  for (cl in names(d)) {
+    if (!grepl(P_COLUMN, cl, ignore.case = TRUE)) next
+    if (!is.numeric(d[[cl]])) next
+    z <- !is.na(d[[cl]]) & d[[cl]] == 0
+    if (any(z)) {
+      d[[cl]] <- as.character(signif(d[[cl]], 6))
+      d[[cl]][z] <- "< 2.2e-16"
+      message("  ", sum(z), " p-value(s) of exactly 0 in column '", cl,
+              "' written as '< 2.2e-16'")
+    }
+  }
+  d
+}
+
+# A CSV saved as Latin-1 (an accented name such as "Felix" typed in Excel) carries
+# bytes that are not valid UTF-8. The regular expressions below then fail with
+# "input string 1 is invalid UTF-8", part-way through writing the workbooks.
+# Converting here fixes every sheet rather than one input file at a time.
+to_utf8 <- function(d) {
+  names(d) <- iconv(names(d), from = "latin1", to = "UTF-8", sub = "?")
+  for (cl in names(d)) {
+    if (is.factor(d[[cl]])) d[[cl]] <- as.character(d[[cl]])
+    if (!is.character(d[[cl]])) next
+    v <- d[[cl]]
+    bad <- !is.na(v) & !validUTF8(v)
+    if (any(bad)) {
+      v[bad] <- iconv(v[bad], from = "latin1", to = "UTF-8", sub = "?")
+      message("  ", sum(bad), " value(s) in column '", cl,
+              "' were not valid UTF-8 and were converted from Latin-1")
+    }
+    d[[cl]] <- v
+  }
+  d
+}
+
 as_sheet <- function(x) {
   if (is.matrix(x)) x <- tibble::rownames_to_column(as.data.frame(x), "condition")
-  relabel_scores(as.data.frame(x))
+  fix_zero_p(relabel_scores(to_utf8(as.data.frame(x))))
 }
 
 evaluate_manifest <- function(manifest, env = globalenv()) {
@@ -722,8 +855,13 @@ write_workbook <- function(manifest, file, title, env = globalenv()) {
                 Rows = vapply(values, nrow, integer(1)),
                 Columns = vapply(values, ncol, integer(1)))
   writeData(wb, "Contents", title, startRow = 1, startCol = 1)
-  writeData(wb, "Contents", "Each sheet holds the data for one figure panel. Click a panel to go to its sheet.",
-            startRow = 2, startCol = 1)
+  # S1/S2 Data are organised by figure panel; the S1-S9 Tables are not, so the
+  # Contents line is chosen from the title rather than hard-coded.
+  intro <- if (grepl("^S[12] Data", title))
+    "Each sheet holds the data for one figure panel. Click a panel to go to its sheet."
+  else
+    "Click a sheet name to go to it."
+  writeData(wb, "Contents", intro, startRow = 2, startCol = 1)
   addStyle(wb, "Contents", createStyle(textDecoration = "bold", fontSize = 13), rows = 1, cols = 1)
   writeData(wb, "Contents", toc, startRow = 4,
             headerStyle = createStyle(textDecoration = "bold", border = "bottom", fgFill = "#DDEBF7"))
@@ -769,6 +907,7 @@ if (length(score_log$seen) > 0) {
 message("Checking recomputed replicate means against the figure inputs:")
 check_against_figure(embryo_data[["Fig 5C"]],   "JU2250_RILs_avg_embryos.csv",      "Fig 5C")
 check_against_figure(embryo_data[["Fig 3E"]],   "JU2610_RILs_M114_avg_embryos.csv", "Fig 3E")
-check_against_figure(embryo_data[["Fig 4E-F"]], "JU2522_RILs_PA14_avg_embryos.csv", "Fig 4E")
+check_against_figure(embryo_data[["Fig 4E-F"]], "JU2522_RILs_PA14_avg_embryos.csv",     "Fig 4E", "P. aeruginosa PA14")
+check_against_figure(embryo_data[["Fig 4E-F"]], "JU2522_RILs_specificity_embryos.csv", "Fig 4F", "P. poae MYb114")
 check_against_figure(embryo_data[["Fig 5D"]],   "m395_wild_isolates_embryos.csv",   "Fig 5D")
 check_against_figure(embryo_data[["Fig S18C"]], "EG4946_RILs_avg_embryos.csv",      "Fig S18C")

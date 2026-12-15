@@ -136,6 +136,10 @@ for (p in 1:length(pool_names)) {
       abundance_df <- rbind(abundance_df, df)
     }
   }
+  # Replicate labels (R01 ... R14) are reused in every pool, so without this the
+  # three control strains, which are in all three pools, cannot be told apart
+  # downstream: a (strain, replicate) pair alone is ambiguous for them.
+  abundance_df$pool <- rep(pool_name, nrow(abundance_df))
   abundance_df_withg4 <- bind_rows(abundance_df_withg4, abundance_df)
   
   strain_auc <- c()
@@ -293,14 +297,9 @@ for (p in 1:length(pool_names)) {
   mo_data <- auc_df[auc_df$condition == "MO", ]
   all_conditions_data <- auc_df[auc_df$condition != "MO", ]
   
-  custom_color_palette <- c(
-    "MO" = "#1f77b4",  # Blue
-    "PA" = "#2ca02c",  # Orange
-    "M114" = "#f0e442",  # Green,
-    "M117" = "orange",
-    "PV" = "#d62728",   # Red
-    "M395" = "#cc79a7"
-  )
+  # The condition key is shared with every other figure; see figure_style.R.
+  if (!exists("cond_colors")) source("figure_style.R")
+  custom_color_palette <- cond_colors
   
   auc_violin_p <- ggplot(mo_data, aes(x = strain, y = z_score)) +
     geom_violin(fill = "lightblue") +

@@ -18,7 +18,7 @@ my_plot_theme <- theme_bw(base_size = 8) +
   )
 
 DONOR       <- "JYIS8"      # --A strain in vk hmm (gt = 1)
-DONOR_LABEL <- "jyIs8"   # how the donor is labelled on the plot (as in Figs 3 and 4)
+DONOR_LABEL <- "ERT54"   # how the donor is labelled on the plot (as in Figs 3 and 4)
 
 # Samples shown in panel B (names as they appear in the JU2522 genotype file)
 KEEP_JU2522 <- c("JYIS8", "JU2522", "JU2522_RIL_J21", "JU2522_RIL_J24")
@@ -86,7 +86,7 @@ build_genotype_plot <- function(df, parent, show_x_axis_title = TRUE) {
       labels = strain_idx,
       expand = c(0, 0)
     ) +
-    labs(x = if (show_x_axis_title) "chromosomal position (Mb)" else NULL,
+    labs(x = if (show_x_axis_title) "Genomic position (Mb)" else NULL,
          y = NULL) +
     my_plot_theme +
     theme(strip.background = element_blank(),

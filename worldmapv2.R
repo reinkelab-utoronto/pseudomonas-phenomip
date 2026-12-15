@@ -142,12 +142,18 @@ for (i in 2:nrow(conditions)) {
   auc_kw_result <- kruskal.test(average ~ location, data = auc_avg_zscore_with_location)
   
   if (auc_kw_result$p.value < 0.05) {
-    message("Kruskal-Wallis p < 0.05: Running Dunn's test...")
+    message("[all locations, exploratory] AUC Kruskal-Wallis p < 0.05: running Dunn's test. ",
+            "Not the analysis reported in the paper - that one drops locations with fewer than ",
+            "three strains (Asia, New Zealand) and lives in supp_fig8_reordered.R.")
     # altp = TRUE: two-sided p-values, so the p < 0.05 filter below is correct
+    # kw/table/interpret = FALSE: compute silently. dunn.test() otherwise prints the
+    # Kruskal-Wallis header, the full pairwise table and the FDR rule to the console,
+    # which put an eight-location result in the run log next to the six-location one
+    # the manuscript reports.
     dunn_result <- dunn.test(auc_avg_zscore_with_location$average, auc_avg_zscore_with_location$location,
-                             method = "bh", altp = TRUE)
-    print(dunn_result)
-    
+                             method = "bh", altp = TRUE,
+                             kw = FALSE, table = FALSE, interpret = FALSE)
+
     dunn_summary <- data.frame(
       comparison = dunn_result$comparisons,
       Z = dunn_result$Z,
@@ -168,18 +174,19 @@ for (i in 2:nrow(conditions)) {
     dunn_df_sig_total <- rbind(dunn_df_sig_total, dunn_summary_sig)
     
   } else {
-    message("AUC Kruskal-Wallis p >= 0.05: No significant differences between groups. Dunn's test skipped.")
+    message("[all locations, exploratory] AUC Kruskal-Wallis p >= 0.05: Dunn's test skipped.")
   }
   
   regression_kw_result <- kruskal.test(average ~ location, data = regression_avg_zscore_with_location)
   
   if (regression_kw_result$p.value < 0.05) {
-    message("Kruskal-Wallis p < 0.05: Running Dunn's test...")
-    # altp = TRUE: two-sided p-values, so the p < 0.05 filter below is correct
+    message("[all locations, exploratory] Regression Kruskal-Wallis p < 0.05: running Dunn's test. ",
+            "Not the analysis reported in the paper - see supp_fig8_reordered.R.")
+    # See the AUC block above for why kw/table/interpret are FALSE.
     dunn_result <- dunn.test(regression_avg_zscore_with_location$average, regression_avg_zscore_with_location$location,
-                             method = "bh", altp = TRUE)
-    print(dunn_result)
-    
+                             method = "bh", altp = TRUE,
+                             kw = FALSE, table = FALSE, interpret = FALSE)
+
     dunn_summary <- data.frame(
       comparison = dunn_result$comparisons,
       Z = dunn_result$Z,
@@ -200,7 +207,7 @@ for (i in 2:nrow(conditions)) {
     dunn_df_sig_total <- rbind(dunn_df_sig_total, dunn_summary_sig)
     
   } else {
-    message("Regression Kruskal-Wallis p >= 0.05: No significant differences between groups. Dunn's test skipped.")
+    message("[all locations, exploratory] Regression Kruskal-Wallis p >= 0.05: Dunn's test skipped.")
   }
   
   kw_log <- data.frame(

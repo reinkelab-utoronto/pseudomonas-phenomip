@@ -6,7 +6,8 @@ library(patchwork)
 # NOTE: This script assumes `merged_pc`, `h2_df`, and `pathogen_name` 
 # are already loaded in your environment prior to running.
 
-pool_colors <- c("pool1" = "purple", "pool2" = "green", "pool3" = "orange", "control" = "pink")
+# pool_colors, cond_colors and label_conditions come from figure_style.R
+if (!exists("cond_colors")) source("figure_style.R")
 
 # ==============================================================================
 # PANEL A: overall_PCA
@@ -48,6 +49,7 @@ pca_loadings_metadata <- cbind(as.data.frame(pca_result_overall$rotation), metad
 
 overall_PCA <- ggplot(pca_loadings_metadata, aes(x = PC1, y = PC2, shape = replicate, colour = condition)) +
   geom_point(size = 1.5, alpha = 0.8) +
+  scale_condition_colour(name = "Condition") +      # same key as Figure 2
   facet_wrap(~ generation, labeller = as_labeller(function(x) paste("generation", x))) +
   labs(
     x = paste0("PC1 (", round(variance_explained[1] * 100, 2), "%)"),
@@ -246,7 +248,7 @@ total_h2_plot <- ggplot(h2_df_supp, aes(x = condition, y = H2)) +
   geom_text(aes(y = ci_high, label = sprintf("%.2f", H2)), vjust = -0.8, size = 6 / .pt) +
   facet_grid(~ method) +
   scale_x_discrete(labels = s7_axis_labels) +
-  scale_y_continuous(limits = c(y_floor, 1.02), breaks = seq(0, 1, 0.1),
+  scale_y_continuous(limits = c(0, 1.08), breaks = seq(0, 1, 0.2),
                      expand = expansion(mult = c(0, 0))) +
   labs(y = expression("Broad-sense heritability (" * italic(H)^2 * ")"), x = NULL) +
   theme_bw(base_size = 8) +
@@ -282,8 +284,8 @@ spearman_pairs <- function(df, metric) {
 }
 
 stats_s7_cor <- bind_rows(
-  spearman_pairs(total_correlation_df_auc_no_control,        "AUC"),     # Panel C
-  spearman_pairs(total_correlation_df_regression_no_control, "Slope")    # Panel D
+  spearman_pairs(total_correlation_df_auc_no_control,        "AUC"),     # Panel B
+  spearman_pairs(total_correlation_df_regression_no_control, "Slope")    # Panel C
 )
 
 cor_panel <- function(metric, legend = FALSE) {
